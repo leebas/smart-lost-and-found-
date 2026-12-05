@@ -1,6 +1,8 @@
 import type {
   ActivityLog,
   CategoryRecord,
+  ClaimStatus,
+  ItemClaim,
   ItemReport,
   JavaSourceFile,
   MatchStatus,
@@ -138,6 +140,32 @@ export const api = {
     request<{ match: SmartMatch }>(`/api/matches/${id}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
+    }),
+
+  getClaims: () => request<{ claims: ItemClaim[] }>('/api/claims'),
+
+  createClaim: (payload: {
+    foundReportId: string;
+    lostReportId?: string;
+    matchId?: string;
+    proofColorBrand: string;
+    proofIdentifyingMarks: string;
+    proofDescription: string;
+    proofLocationDetails?: string;
+  }) =>
+    request<{ claim: ItemClaim }>('/api/claims', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  verifyClaim: (
+    id: string,
+    status: Exclude<ClaimStatus, 'pending'>,
+    adminNotes?: string
+  ) =>
+    request<{ claim: ItemClaim }>(`/api/admin/claims/${id}/verify`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, adminNotes }),
     }),
 
   getNotifications: () => request<{ notifications: NotificationItem[] }>('/api/notifications'),

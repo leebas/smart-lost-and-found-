@@ -50,9 +50,20 @@ public class ReportDtos {
         String reporterName,
         String reporterEmail,
         boolean isDemo,
+        boolean isMasked,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
     ) {
+        private static String toProtectedImageUrl(String type, Long id, String rawImageUrl) {
+            if (rawImageUrl == null || rawImageUrl.isBlank()) {
+                return null;
+            }
+            if (rawImageUrl.startsWith("/uploads/")) {
+                return "/api/items/" + type + "/" + id + "/image";
+            }
+            return rawImageUrl;
+        }
+
         public static ItemResponse fromLost(LostItem r) {
             return new ItemResponse(
                 r.getId(),
@@ -66,7 +77,7 @@ public class ReportDtos {
                 r.getColorBrand(),
                 r.getIdentifyingMarks(),
                 r.getContactPreference(),
-                r.getImageUrl(),
+                toProtectedImageUrl("lost", r.getId(), r.getImageUrl()),
                 r.getStatus().name().toLowerCase(),
                 r.getVerificationStatus().name().toLowerCase(),
                 r.getVerifiedBy(),
@@ -76,6 +87,7 @@ public class ReportDtos {
                 r.getReporter().getName(),
                 r.getReporter().getEmail(),
                 r.isDemo(),
+                false,
                 r.getCreatedAt(),
                 r.getUpdatedAt()
             );
@@ -94,7 +106,7 @@ public class ReportDtos {
                 r.getColorBrand(),
                 r.getIdentifyingMarks(),
                 r.getContactPreference(),
-                r.getImageUrl(),
+                toProtectedImageUrl("found", r.getId(), r.getImageUrl()),
                 r.getStatus().name().toLowerCase(),
                 r.getVerificationStatus().name().toLowerCase(),
                 r.getVerifiedBy(),
@@ -104,6 +116,36 @@ public class ReportDtos {
                 r.getReporter().getName(),
                 r.getReporter().getEmail(),
                 r.isDemo(),
+                false,
+                r.getCreatedAt(),
+                r.getUpdatedAt()
+            );
+        }
+
+        public static ItemResponse maskedFound(FoundItem r) {
+            return new ItemResponse(
+                r.getId(),
+                "found",
+                "Found " + r.getCategory() + " Item",
+                "Protected item details hidden until ownership claim verification.",
+                r.getCategory(),
+                r.getBuilding() + " (Exact room hidden)",
+                r.getBuilding(),
+                r.getDateFound(),
+                "Hidden — submit claim proof",
+                "Hidden — submit claim proof",
+                "Campus Security Verification Desk",
+                null,
+                r.getStatus().name().toLowerCase(),
+                r.getVerificationStatus().name().toLowerCase(),
+                null,
+                null,
+                null,
+                r.getReporter().getId(),
+                "Verified Finder",
+                "protected",
+                r.isDemo(),
+                true,
                 r.getCreatedAt(),
                 r.getUpdatedAt()
             );

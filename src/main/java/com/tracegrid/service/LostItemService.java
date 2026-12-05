@@ -41,6 +41,29 @@ public class LostItemService {
         return lostItemRepository.findByTitleContainingIgnoreCaseOrLocationContainingIgnoreCase(trimmed, trimmed);
     }
 
+    public List<LostItem> getLostItemsForUser(Long userId, String query) {
+        List<LostItem> own = lostItemRepository.findByReporterIdOrderByCreatedAtDesc(userId);
+        if (query == null || query.isBlank()) {
+            return own;
+        }
+        String q = query.trim().toLowerCase();
+        return own.stream()
+            .filter(r -> r.getTitle().toLowerCase().contains(q)
+                || r.getLocation().toLowerCase().contains(q)
+                || r.getCategory().toLowerCase().contains(q))
+            .toList();
+    }
+
+    public LostItem getLostItemById(Long id, User actor) {
+        LostItem item = lostItemRepository.findById(id)
+            .orElseThrow(() -> new IllegalArgumentException("Lost item report not found."));
+        boolean isOwner = item.getReporter().getId().equals(actor.getId());
+        if (actor.getRole() != User.Role.ADMIN && !isOwner) {
+            throw new SecurityException("Access denied: you can only view your own lost item reports.");
+        }
+        return item;
+    }
+
     @Transactional
     public LostItem createLostItem(ItemRequest req, User reporter) {
         LostItem item = new LostItem();

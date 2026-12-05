@@ -17,6 +17,7 @@ public class AdminService {
     private final LostItemRepository lostItemRepository;
     private final FoundItemRepository foundItemRepository;
     private final SmartMatchRepository matchRepository;
+    private final ClaimRepository claimRepository;
     private final NotificationRepository notificationRepository;
     private final ActivityLogRepository activityRepository;
     private final CategoryRepository categoryRepository;
@@ -27,6 +28,7 @@ public class AdminService {
         LostItemRepository lostItemRepository,
         FoundItemRepository foundItemRepository,
         SmartMatchRepository matchRepository,
+        ClaimRepository claimRepository,
         NotificationRepository notificationRepository,
         ActivityLogRepository activityRepository,
         CategoryRepository categoryRepository
@@ -36,6 +38,7 @@ public class AdminService {
         this.lostItemRepository = lostItemRepository;
         this.foundItemRepository = foundItemRepository;
         this.matchRepository = matchRepository;
+        this.claimRepository = claimRepository;
         this.notificationRepository = notificationRepository;
         this.activityRepository = activityRepository;
         this.categoryRepository = categoryRepository;
@@ -251,6 +254,7 @@ public class AdminService {
 
     @Transactional
     public void clearDemoData(Long currentUserId) {
+        claimRepository.deleteByDemoTrue();
         matchRepository.deleteByDemoTrue();
         notificationRepository.deleteByDemoTrue();
         activityRepository.deleteByDemoTrue();

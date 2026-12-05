@@ -75,7 +75,7 @@ const ROUTE_LABELS: Record<AppRoute, string> = {
   'admin-users': 'User Management',
   'admin-lost': 'All Lost Items',
   'admin-found': 'All Found Items',
-  'admin-matches': 'Match Verification',
+  'admin-matches': 'Claims & Match Verification',
   'admin-reports': 'Report Management',
   'admin-categories': 'Category Management',
   'admin-analytics': 'Analytics and Statistics',
@@ -126,7 +126,7 @@ export function AppShell({
     { route: 'admin-found', label: 'All Found Items', icon: PackageCheck },
     {
       route: 'admin-matches',
-      label: 'Match Verification',
+      label: 'Claims & Matches',
       icon: CheckSquare,
       badge: pendingAdminCount > 0 ? pendingAdminCount : undefined,
     },
@@ -307,7 +307,7 @@ export function AppShell({
                   className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors whitespace-nowrap shrink-0"
                 >
                   <CheckSquare className="w-3.5 h-3.5 text-[#0f2557]" />
-                  Match Verification
+                  Claims &amp; Matches
                 </button>
                 <button
                   type="button"

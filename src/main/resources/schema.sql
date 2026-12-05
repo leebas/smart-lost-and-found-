@@ -110,6 +110,29 @@ CREATE TABLE IF NOT EXISTS smart_matches (
   CONSTRAINT fk_match_found FOREIGN KEY (found_item_id) REFERENCES found_items(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS claims (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  found_item_id BIGINT NOT NULL,
+  lost_item_id BIGINT NULL,
+  match_id BIGINT NULL,
+  claimant_user_id BIGINT NOT NULL,
+  proof_color_brand VARCHAR(160) NOT NULL,
+  proof_identifying_marks VARCHAR(300) NOT NULL,
+  proof_description TEXT NOT NULL,
+  proof_location_details VARCHAR(240),
+  status ENUM('PENDING', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'PENDING',
+  admin_notes VARCHAR(400),
+  reviewed_by VARCHAR(120),
+  reviewed_at DATETIME,
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_claim_found FOREIGN KEY (found_item_id) REFERENCES found_items(id) ON DELETE CASCADE,
+  CONSTRAINT fk_claim_lost FOREIGN KEY (lost_item_id) REFERENCES lost_items(id) ON DELETE SET NULL,
+  CONSTRAINT fk_claim_match FOREIGN KEY (match_id) REFERENCES smart_matches(id) ON DELETE SET NULL,
+  CONSTRAINT fk_claim_user FOREIGN KEY (claimant_user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS notifications (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   target_user_id BIGINT NULL,

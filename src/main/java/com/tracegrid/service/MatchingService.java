@@ -39,15 +39,23 @@ public class MatchingService {
 
     @Transactional
     public List<SmartMatch> runMatching(Long lostItemId, User actor) {
+        boolean isAdmin = actor.getRole() == User.Role.ADMIN;
         List<LostItem> lostItems;
         if (lostItemId != null) {
             LostItem single = lostItemRepository.findById(lostItemId)
                 .orElseThrow(() -> new IllegalArgumentException("Lost item not found."));
+            if (!isAdmin && !single.getReporter().getId().equals(actor.getId())) {
+                throw new SecurityException("You can only run matching against your own lost item reports.");
+            }
             lostItems = List.of(single);
-        } else {
+        } else if (isAdmin) {
             lostItems = lostItemRepository.findByStatusNotIn(
                 List.of(LostItem.Status.RESOLVED, LostItem.Status.ARCHIVED)
             );
+        } else {
+            lostItems = lostItemRepository.findByReporterIdOrderByCreatedAtDesc(actor.getId()).stream()
+                .filter(l -> l.getStatus() != LostItem.Status.RESOLVED && l.getStatus() != LostItem.Status.ARCHIVED)
+                .toList();
         }
 
         List<FoundItem> activeFoundItems = foundItemRepository.findByStatusNotIn(
@@ -99,7 +107,8 @@ public class MatchingService {
                     Notification notif = new Notification();
                     notif.setTargetUserId(lost.getReporter().getId());
                     notif.setTitle("Possible Match Found (" + eval.similarityScore() + "%): " + lost.getTitle());
-                    notif.setMessage(eval.summary());
+                    notif.setMessage("A potential custody item match (" + eval.similarityScore() + "% similarity) was detected in "
+                        + found.getBuilding() + ". Submit ownership details to verify.");
                     notif.setCategory("MATCH_FOUND");
                     notif.setRelatedMatchId(saved.getId());
                     notif.setRelatedReportId(lost.getId());

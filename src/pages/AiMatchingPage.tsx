@@ -3,17 +3,27 @@ import {
   CheckCircle2,
   Clock,
   Cpu,
+  Lock,
   RefreshCw,
-  Send,
+  ShieldCheck,
+  XCircle,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { ClaimModal } from '../components/ClaimModal';
 import { ItemMedia } from '../components/ItemMedia';
-import type { ItemReport, MatchStatus, SmartMatch, UserProfile } from '../types';
+import type {
+  ItemClaim,
+  ItemReport,
+  MatchStatus,
+  SmartMatch,
+  UserProfile,
+} from '../types';
 
 interface AiMatchingPageProps {
   user: UserProfile;
   reports: ItemReport[];
   matches: SmartMatch[];
+  claims: ItemClaim[];
   onRefreshAll: () => Promise<void>;
 }
 
@@ -21,23 +31,29 @@ export function AiMatchingPage({
   user,
   reports,
   matches,
+  claims,
   onRefreshAll,
 }: AiMatchingPageProps) {
   const [selectedReportId, setSelectedReportId] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | MatchStatus>('all');
-  const [scopeFilter, setScopeFilter] = useState<'mine' | 'all'>('mine');
   const [minScore, setMinScore] = useState<number>(0);
-  const [notesByMatch, setNotesByMatch] = useState<Record<string, string>>({});
 
   const [runningMode, setRunningMode] = useState<'algorithmic' | 'gemini' | null>(null);
-  const [requestingId, setRequestingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [claimTarget, setClaimTarget] = useState<{
+    found: ItemReport;
+    lostId: string;
+    matchId: string;
+  } | null>(null);
 
   const reportById = new Map(reports.map((r) => [r.id, r]));
 
   const myActiveReports = reports.filter(
     (r) => r.userId === user.id && r.status !== 'resolved' && r.status !== 'archived'
+  );
+  const myLostReports = reports.filter(
+    (r) => r.type === 'lost' && r.userId === user.id && r.status !== 'archived'
   );
 
   const handleRunMatching = async (mode: 'algorithmic' | 'gemini') => {
@@ -50,7 +66,7 @@ export function AiMatchingPage({
       setBannerMsg(
         `${
           mode === 'gemini' ? 'Semantic check' : 'Matching algorithm'
-        } evaluated active records and updated ${res.newlyEvaluated.length} candidate match(es).`
+        } evaluated your active reports and updated ${res.newlyEvaluated.length} candidate match(es).`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Matching execution failed.');
@@ -59,36 +75,15 @@ export function AiMatchingPage({
     }
   };
 
-  const handleRequestConfirm = async (matchId: string) => {
-    setError(null);
-    setBannerMsg(null);
-    setRequestingId(matchId);
-    try {
-      const note = notesByMatch[matchId] || '';
-      await api.requestMatchConfirmation(matchId, note);
-      await onRefreshAll();
-      setBannerMsg(
-        'Match confirmation request sent to Campus Administration for verification and handover.'
-      );
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Could not send confirmation request.'
-      );
-    } finally {
-      setRequestingId(null);
-    }
-  };
-
+  // Users strictly see matches involving their own reports
   const filteredMatches = [...matches]
     .filter((m) => {
       const lost = reportById.get(m.lostReportId);
       const found = reportById.get(m.foundReportId);
       if (!lost || !found) return false;
 
-      if (scopeFilter === 'mine') {
-        const isMine = lost.userId === user.id || found.userId === user.id;
-        if (!isMine) return false;
-      }
+      const isMine = lost.userId === user.id || found.userId === user.id;
+      if (!isMine) return false;
 
       if (statusFilter !== 'all' && m.status !== statusFilter) return false;
       if (m.similarityScore < minScore) return false;
@@ -113,7 +108,8 @@ export function AiMatchingPage({
               AI Matching Results
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Compare your reports against campus found/lost items and send match confirmation requests to an administrator.
+              Review candidate matches for your own reports. Counterpart details stay masked
+              until you submit proof of ownership and an administrator approves your claim.
             </p>
           </div>
 
@@ -164,47 +160,23 @@ export function AiMatchingPage({
 
         {/* Filter Toolbar */}
         <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded">
-              {(
-                [
-                  { id: 'mine', label: 'My Report Matches' },
-                  { id: 'all', label: 'All Available Matches' },
-                ] as const
-              ).map((o) => (
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded">
+            {(['all', 'potential', 'confirmed', 'resolved', 'rejected'] as const).map(
+              (st) => (
                 <button
-                  key={o.id}
+                  key={st}
                   type="button"
-                  onClick={() => setScopeFilter(o.id)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap ${
-                    scopeFilter === o.id
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded capitalize whitespace-nowrap ${
+                    statusFilter === st
                       ? 'bg-white text-[#0f2557] border border-slate-200'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {o.label}
+                  {st}
                 </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded">
-              {(['all', 'potential', 'confirmed', 'resolved', 'rejected'] as const).map(
-                (st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setStatusFilter(st)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded capitalize whitespace-nowrap ${
-                      statusFilter === st
-                        ? 'bg-white text-[#0f2557] border border-slate-200'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {st}
-                  </button>
-                )
-              )}
-            </div>
+              )
+            )}
           </div>
 
           <div className="flex items-center gap-3 text-xs text-slate-600">
@@ -244,10 +216,10 @@ export function AiMatchingPage({
       {filteredMatches.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-lg p-10 text-center space-y-2">
           <p className="text-sm font-medium text-slate-700">
-            No matching pairs found for your current filter.
+            No matching pairs found for your reports yet.
           </p>
           <p className="text-xs text-slate-500">
-            Click Run Matching Algorithm above or switch to All Available Matches.
+            Click Run Matching Algorithm above after submitting a lost or found report.
           </p>
         </div>
       ) : (
@@ -255,9 +227,18 @@ export function AiMatchingPage({
           {filteredMatches.map((match) => {
             const lost = reportById.get(match.lostReportId)!;
             const found = reportById.get(match.foundReportId)!;
-            const canRequest =
-              match.status === 'potential' &&
-              (lost.userId === user.id || found.userId === user.id || match.isDemo);
+            const foundIsMasked = Boolean(found.isMasked) && found.userId !== user.id;
+            const lostIsMasked = Boolean(lost.isMasked) && lost.userId !== user.id;
+            const existingClaim = claims.find(
+              (c) =>
+                c.foundReportId === found.id &&
+                c.claimantUserId === user.id
+            );
+            const canSubmitClaim =
+              lost.userId === user.id &&
+              match.status !== 'rejected' &&
+              match.status !== 'resolved' &&
+              (!existingClaim || existingClaim.status === 'rejected');
 
             return (
               <article
@@ -278,14 +259,26 @@ export function AiMatchingPage({
                             : 'text-[#0f2557]'
                         }`}
                       >
-                        Status: {match.status}
+                        Match Status: {match.status}
                       </span>
-                      {match.userConfirmationRequested && (
+                      {existingClaim && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
-                            <Clock className="w-3 h-3" />
-                            Confirmation Requested
+                          <span
+                            className={`inline-flex items-center gap-1 font-semibold capitalize ${
+                              existingClaim.status === 'approved'
+                                ? 'text-emerald-700'
+                                : existingClaim.status === 'rejected'
+                                ? 'text-red-600'
+                                : 'text-amber-700'
+                            }`}
+                          >
+                            {existingClaim.status === 'pending' && <Clock className="w-3 h-3" />}
+                            {existingClaim.status === 'approved' && (
+                              <CheckCircle2 className="w-3 h-3" />
+                            )}
+                            {existingClaim.status === 'rejected' && <XCircle className="w-3 h-3" />}
+                            Claim {existingClaim.status}
                           </span>
                         </>
                       )}
@@ -308,17 +301,19 @@ export function AiMatchingPage({
                       imageUrl={lost.imageUrl}
                       title={lost.title}
                       category={lost.category}
+                      masked={lostIsMasked}
                       className="w-24 h-24 rounded shrink-0"
                     />
                     <div className="min-w-0 space-y-1">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-red-700">
-                        Lost Report
+                        {lost.userId === user.id ? 'Your Lost Report' : 'Lost Report'}
                       </p>
                       <h3 className="text-base font-semibold text-slate-900 truncate">
                         {lost.title}
                       </h3>
                       <p className="text-xs text-slate-500">
-                        {lost.category} · {lost.location} · {lost.dateOccurred}
+                        {lost.category} · {lost.location} ·{' '}
+                        <span className="font-mono tabular-nums">{lost.dateOccurred}</span>
                       </p>
                       <p className="text-xs text-slate-600 line-clamp-2 pt-1">
                         {lost.description}
@@ -331,26 +326,31 @@ export function AiMatchingPage({
                       imageUrl={found.imageUrl}
                       title={found.title}
                       category={found.category}
+                      masked={foundIsMasked}
                       className="w-24 h-24 rounded shrink-0"
                     />
                     <div className="min-w-0 space-y-1">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
-                        Found Report
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
+                        <span>{found.userId === user.id ? 'Your Found Report' : 'Found Custody Item'}</span>
+                        {foundIsMasked && <Lock className="w-3 h-3 text-slate-500" />}
                       </p>
                       <h3 className="text-base font-semibold text-slate-900 truncate">
                         {found.title}
                       </h3>
                       <p className="text-xs text-slate-500">
-                        {found.category} · {found.location} · {found.dateOccurred}
+                        {found.category} · {found.building} ·{' '}
+                        <span className="font-mono tabular-nums">{found.dateOccurred}</span>
                       </p>
                       <p className="text-xs text-slate-600 line-clamp-2 pt-1">
-                        {found.description}
+                        {foundIsMasked
+                          ? 'Original finder description and uploaded photo are protected until an administrator verifies your ownership claim.'
+                          : found.description}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                {/* Factor Breakdown & User Confirmation Request */}
+                {/* Factor Breakdown & Ownership Claim Action */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-4 border-t border-slate-200">
                   <div className="lg:col-span-5 space-y-2.5">
                     <p className="text-xs font-semibold text-slate-800">
@@ -381,7 +381,7 @@ export function AiMatchingPage({
                   <div className="lg:col-span-7 flex flex-col justify-between space-y-4">
                     <div>
                       <p className="text-xs font-semibold text-slate-800 mb-2">
-                        Matching Reasons
+                        Matching Signals
                       </p>
                       <ul className="space-y-1 text-xs text-slate-600 list-disc pl-4">
                         {match.reasons.map((reason, idx) => (
@@ -390,43 +390,69 @@ export function AiMatchingPage({
                       </ul>
                     </div>
 
-                    {match.status === 'confirmed' || match.status === 'resolved' ? (
+                    {existingClaim && existingClaim.status === 'approved' ? (
+                      <div className="p-3.5 rounded bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-1">
+                        <p className="font-semibold flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          Ownership Claim Approved
+                          {existingClaim.reviewedBy ? ` by ${existingClaim.reviewedBy}` : ''}
+                        </p>
+                        {existingClaim.adminNotes && (
+                          <p className="text-emerald-700">{existingClaim.adminNotes}</p>
+                        )}
+                      </div>
+                    ) : existingClaim && existingClaim.status === 'pending' ? (
+                      <div className="p-3.5 rounded bg-amber-50 border border-amber-200 text-xs text-amber-800 space-y-1">
+                        <p className="font-semibold flex items-center gap-1.5">
+                          <Clock className="w-4 h-4 shrink-0" />
+                          Ownership Proof Submitted — Pending Administrator Review
+                        </p>
+                        <p className="text-amber-700">
+                          Submitted proof: {existingClaim.proofColorBrand} ·{' '}
+                          {existingClaim.proofIdentifyingMarks}
+                        </p>
+                      </div>
+                    ) : match.status === 'confirmed' || match.status === 'resolved' ? (
                       <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
                         <span>
                           {match.status === 'resolved'
                             ? 'Recovery completed and marked resolved by administrator.'
-                            : `Approved by administrator (${match.reviewedBy ?? 'Campus Security'}). Please visit the security/custody desk for handover.`}
+                            : `Approved by administrator (${match.reviewedBy ?? 'Campus Security'}). Please visit the security desk for handover.`}
                         </span>
                       </div>
-                    ) : match.userConfirmationRequested ? (
-                      <div className="p-3 rounded bg-amber-50 border border-amber-200 text-xs text-amber-800">
-                        Confirmation request submitted by <strong>{match.requestedBy}</strong> — awaiting administrator review.
-                      </div>
-                    ) : canRequest ? (
-                      <div className="flex flex-col sm:flex-row gap-2 pt-2">
-                        <input
-                          type="text"
-                          value={notesByMatch[match.id] || ''}
-                          onChange={(e) =>
-                            setNotesByMatch((prev) => ({
-                              ...prev,
-                              [match.id]: e.target.value,
-                            }))
-                          }
-                          placeholder="Optional ownership proof note for admin..."
-                          className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-[#0f2557]"
-                        />
+                    ) : canSubmitClaim ? (
+                      <div className="pt-2 flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded p-3.5">
+                        <div className="text-xs text-slate-600">
+                          {existingClaim?.status === 'rejected' ? (
+                            <span className="text-red-700 font-medium">
+                              Previous claim was rejected
+                              {existingClaim.adminNotes
+                                ? ` (${existingClaim.adminNotes})`
+                                : ''}
+                              . You may submit stronger ownership details.
+                            </span>
+                          ) : (
+                            <span>
+                              Think this custody item belongs to you? Provide additional identifying
+                              proof to verify ownership.
+                            </span>
+                          )}
+                        </div>
                         <button
                           type="button"
-                          disabled={requestingId === match.id}
-                          onClick={() => handleRequestConfirm(match.id)}
-                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0f2557] hover:bg-[#173475] disabled:opacity-60 rounded transition-colors whitespace-nowrap"
+                          onClick={() => {
+                            setBannerMsg(null);
+                            setClaimTarget({
+                              found,
+                              lostId: lost.id,
+                              matchId: match.id,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0f2557] hover:bg-[#173475] rounded transition-colors whitespace-nowrap"
                         >
-                          <Send className="w-3.5 h-3.5" />
-                          {requestingId === match.id
-                            ? 'Sending...'
-                            : 'Request Match Confirmation'}
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          Submit Ownership Claim
                         </button>
                       </div>
                     ) : null}
@@ -436,6 +462,22 @@ export function AiMatchingPage({
             );
           })}
         </div>
+      )}
+
+      {claimTarget && (
+        <ClaimModal
+          foundReport={claimTarget.found}
+          myLostReports={myLostReports}
+          defaultLostReportId={claimTarget.lostId}
+          defaultMatchId={claimTarget.matchId}
+          onClose={() => setClaimTarget(null)}
+          onClaimSubmitted={async () => {
+            await onRefreshAll();
+            setBannerMsg(
+              'Ownership claim and identifying proof submitted. You can track Pending / Approved / Rejected status on your dashboard.'
+            );
+          }}
+        />
       )}
     </div>
   );

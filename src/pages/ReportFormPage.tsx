@@ -214,8 +214,8 @@ export function ReportFormPage({
         </h2>
         <p className="text-xs text-slate-500 mt-1">
           {isLost
-            ? 'Enter item specifications and loss details for automated comparison against found items.'
-            : 'Enter found item custody details so the matching algorithm can compare against lost reports.'}
+            ? 'Private Submission: Your lost item description, identifying marks, and uploaded image are stored privately and visible only to you and campus administrators.'
+            : 'Enter found item custody details. Specific descriptions and uploaded photos stay masked from claimants until an administrator verifies ownership.'}
         </p>
       </div>
 

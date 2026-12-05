@@ -5,6 +5,7 @@ import com.tracegrid.entity.ActivityLog;
 import com.tracegrid.entity.FoundItem;
 import com.tracegrid.entity.User;
 import com.tracegrid.repository.ActivityLogRepository;
+import com.tracegrid.repository.ClaimRepository;
 import com.tracegrid.repository.FoundItemRepository;
 import com.tracegrid.repository.SmartMatchRepository;
 import org.springframework.stereotype.Service;
@@ -17,15 +18,18 @@ public class FoundItemService {
 
     private final FoundItemRepository foundItemRepository;
     private final SmartMatchRepository matchRepository;
+    private final ClaimRepository claimRepository;
     private final ActivityLogRepository activityRepository;
 
     public FoundItemService(
         FoundItemRepository foundItemRepository,
         SmartMatchRepository matchRepository,
+        ClaimRepository claimRepository,
         ActivityLogRepository activityRepository
     ) {
         this.foundItemRepository = foundItemRepository;
         this.matchRepository = matchRepository;
+        this.claimRepository = claimRepository;
         this.activityRepository = activityRepository;
     }
 
@@ -39,6 +43,11 @@ public class FoundItemService {
         }
         String trimmed = query.trim();
         return foundItemRepository.findByTitleContainingIgnoreCaseOrLocationContainingIgnoreCase(trimmed, trimmed);
+    }
+
+    public FoundItem getFoundItemById(Long id) {
+        return foundItemRepository.findById(id)
+            .orElseThrow(() -> new IllegalArgumentException("Found item report not found."));
     }
 
     @Transactional
@@ -139,6 +148,7 @@ public class FoundItemService {
         if (actor.getRole() != User.Role.ADMIN && !isOwner) {
             throw new SecurityException("You can only delete your own found item reports.");
         }
+        claimRepository.deleteByFoundItemId(id);
         matchRepository.deleteByFoundItemId(id);
         foundItemRepository.delete(existing);
     }

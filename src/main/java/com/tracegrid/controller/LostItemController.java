@@ -30,11 +30,28 @@ public class LostItemController {
     }
 
     @GetMapping
-    public Map<String, List<ItemResponse>> listLostItems(@RequestParam(required = false) String q) {
-        List<ItemResponse> items = lostItemService.searchLostItems(q).stream()
+    public Map<String, List<ItemResponse>> listLostItems(
+        @RequestParam(required = false) String q,
+        Authentication authentication
+    ) {
+        User actor = (User) authentication.getPrincipal();
+        List<LostItem> source = actor.getRole() == User.Role.ADMIN
+            ? lostItemService.searchLostItems(q)
+            : lostItemService.getLostItemsForUser(actor.getId(), q);
+        List<ItemResponse> items = source.stream()
             .map(ItemResponse::fromLost)
             .toList();
         return Map.of("items", items);
+    }
+
+    @GetMapping("/{id}")
+    public Map<String, ItemResponse> getLostItem(
+        @PathVariable Long id,
+        Authentication authentication
+    ) {
+        User actor = (User) authentication.getPrincipal();
+        LostItem item = lostItemService.getLostItemById(id, actor);
+        return Map.of("item", ItemResponse.fromLost(item));
     }
 
     @PostMapping

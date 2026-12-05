@@ -1,10 +1,13 @@
 package com.tracegrid.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.UrlResource;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -53,6 +56,30 @@ public class FileStorageService {
             return "/uploads/" + filename;
         } catch (IOException ex) {
             throw new IllegalStateException("Failed to store uploaded image.", ex);
+        }
+    }
+
+    public Resource loadProtectedImage(String imageRef) {
+        if (imageRef == null || imageRef.isBlank()) {
+            throw new IllegalArgumentException("No image attached to this item report.");
+        }
+        String rawName = imageRef.startsWith("/uploads/")
+            ? imageRef.substring("/uploads/".length())
+            : imageRef;
+        if (rawName.contains("/") || rawName.contains("\\") || rawName.contains("..")) {
+            throw new SecurityException("Invalid protected image path.");
+        }
+        Path target = this.uploadRoot.resolve(rawName).normalize();
+        if (!target.startsWith(this.uploadRoot)) {
+            throw new SecurityException("Unauthorized image path traversal attempt.");
+        }
+        if (!Files.exists(target) || !Files.isReadable(target)) {
+            throw new IllegalArgumentException("Image file could not be found on disk.");
+        }
+        try {
+            return new UrlResource(target.toUri());
+        } catch (MalformedURLException ex) {
+            throw new IllegalStateException("Failed to read protected image resource.", ex);
         }
     }
 }

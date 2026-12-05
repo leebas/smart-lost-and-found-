@@ -2,15 +2,19 @@ import {
   ArrowRight,
   Bell,
   CheckCircle2,
+  Clock,
   Cpu,
   PackageCheck,
   PackageSearch,
   Search,
   Send,
+  ShieldCheck,
+  XCircle,
 } from 'lucide-react';
 import { ItemMedia } from '../components/ItemMedia';
 import type { AppRoute } from '../components/AppShell';
 import type {
+  ItemClaim,
   ItemReport,
   NotificationItem,
   SmartMatch,
@@ -21,6 +25,7 @@ interface UserDashboardProps {
   user: UserProfile;
   reports: ItemReport[];
   matches: SmartMatch[];
+  claims: ItemClaim[];
   notifications: NotificationItem[];
   onNavigate: (route: AppRoute) => void;
 }
@@ -35,12 +40,15 @@ export function UserDashboard({
   user,
   reports,
   matches,
+  claims,
   notifications,
   onNavigate,
 }: UserDashboardProps) {
+  // Strictly scope personal reports and claims to the signed-in user
   const myReports = reports.filter((r) => r.userId === user.id);
   const myLostCount = myReports.filter((r) => r.type === 'lost').length;
-  const myFoundCount = myReports.filter((r) => r.type === 'found').length;
+  const myClaims = claims.filter((c) => c.claimantUserId === user.id);
+  const myPendingClaimsCount = myClaims.filter((c) => c.status === 'pending').length;
   const myRecoveredCount = myReports.filter((r) => r.status === 'resolved').length;
 
   const myReportIds = new Set(myReports.map((r) => r.id));
@@ -57,18 +65,18 @@ export function UserDashboard({
 
   return (
     <div className="space-y-6">
-      {/* Friendly Personal Welcome Header */}
+      {/* Personal Welcome Header */}
       <div className="bg-white border border-slate-200 rounded-lg p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-[#0f2557]">
-            My Workspace
+            My Private Workspace
           </p>
           <h2 className="text-xl font-bold text-slate-900 mt-0.5">
             Welcome back, {user.name}
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            {user.department} · Track your lost &amp; found items, review AI match
-            suggestions, and submit handover requests.
+            {user.department} · Manage your private lost item reports, review masked AI
+            matches, and track ownership claim statuses.
           </p>
         </div>
 
@@ -92,7 +100,7 @@ export function UserDashboard({
         </div>
       </div>
 
-      {/* Personal Summary Cards (User-only metrics) */}
+      {/* Personal Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-lg p-5">
           <div className="flex items-center justify-between">
@@ -103,20 +111,21 @@ export function UserDashboard({
             {myLostCount}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {myReports.filter((r) => r.type === 'lost' && r.status === 'pending').length}{' '}
-            currently active
+            Private to you &amp; campus admin
           </p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">My Found Reports</span>
-            <PackageCheck className="w-4 h-4 text-[#1e40af]" />
+            <span className="text-xs font-medium text-slate-500">My Ownership Claims</span>
+            <ShieldCheck className="w-4 h-4 text-[#1e40af]" />
           </div>
           <p className="mt-2.5 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-            {myFoundCount}
+            {myClaims.length}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Items submitted by you</p>
+          <p className="mt-1 text-xs text-slate-500 tabular-nums">
+            {myPendingClaimsCount} pending review
+          </p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-5">
@@ -129,15 +138,15 @@ export function UserDashboard({
           <p className="mt-2.5 text-2xl font-bold text-[#0f2557] font-mono tabular-nums">
             {myMatches.length}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {myPendingMatches.length} awaiting confirmation request
+          <p className="mt-1 text-xs text-slate-500 tabular-nums">
+            {myPendingMatches.length} potential matches
           </p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">
-              My Recovered Items
+              Recovered Items
             </span>
             <CheckCircle2 className="w-4 h-4 text-emerald-700" />
           </div>
@@ -150,15 +159,15 @@ export function UserDashboard({
 
       {/* Main Two-Column User Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* My Recovery Status Tracker */}
+        {/* My Submitted Reports (Strictly Own Reports Only) */}
         <section className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
-                My Recovery Status Tracker
+                My Submitted Reports
               </h3>
               <p className="text-xs text-slate-500">
-                Track verification and handover progress for your submitted reports
+                Only your own lost and found reports are accessible from your account
               </p>
             </div>
             <button
@@ -219,19 +228,12 @@ export function UserDashboard({
                       {rep.title}
                     </p>
                     <p className="text-xs text-slate-500 truncate">
-                      {rep.building} · {rep.dateOccurred}
+                      {rep.building} ·{' '}
+                      <span className="font-mono tabular-nums">{rep.dateOccurred}</span>
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <span
-                      className={`inline-block px-2.5 py-1 text-[11px] font-semibold rounded capitalize ${
-                        rep.status === 'resolved'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : rep.status === 'matched'
-                          ? 'bg-blue-50 text-[#0f2557] border border-blue-200'
-                          : 'bg-slate-100 text-slate-700 border border-slate-200'
-                      }`}
-                    >
+                    <span className="text-xs font-semibold capitalize text-slate-700">
                       {rep.status}
                     </span>
                   </div>
@@ -253,7 +255,7 @@ export function UserDashboard({
               >
                 <span className="inline-flex items-center gap-2">
                   <Search className="w-3.5 h-3.5" />
-                  Search Available Campus Items
+                  Browse Found Items &amp; Claim
                 </span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -315,6 +317,100 @@ export function UserDashboard({
         </div>
       </div>
 
+      {/* My Ownership Claim Status Tracker */}
+      <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              My Ownership Claims Status
+            </h3>
+            <p className="text-xs text-slate-500">
+              Track Pending, Approved, or Rejected decisions for your submitted proof-of-ownership claims
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('search-items')}
+            className="text-xs font-semibold text-[#0f2557] hover:underline whitespace-nowrap"
+          >
+            Browse Found Items →
+          </button>
+        </div>
+
+        {myClaims.length === 0 ? (
+          <p className="text-xs text-slate-500 py-4">
+            You have not submitted any ownership claims yet. When a match appears or you find
+            a custody item, submit ownership proof to start verification.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-200">
+            {myClaims.map((claim) => {
+              const found = reportById.get(claim.foundReportId);
+              const linkedLost = claim.lostReportId
+                ? reportById.get(claim.lostReportId)
+                : undefined;
+
+              return (
+                <div
+                  key={claim.id}
+                  className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-mono text-slate-400">{claim.id}</span>
+                      <span aria-hidden="true" className="text-slate-300">·</span>
+                      <span
+                        className={`inline-flex items-center gap-1 font-semibold capitalize ${
+                          claim.status === 'approved'
+                            ? 'text-emerald-700'
+                            : claim.status === 'rejected'
+                            ? 'text-red-600'
+                            : 'text-amber-700'
+                        }`}
+                      >
+                        {claim.status === 'pending' && <Clock className="w-3.5 h-3.5" />}
+                        {claim.status === 'approved' && (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        )}
+                        {claim.status === 'rejected' && <XCircle className="w-3.5 h-3.5" />}
+                        {claim.status}
+                      </span>
+                      <span aria-hidden="true" className="text-slate-300">·</span>
+                      <span className="text-slate-500 font-mono tabular-nums">
+                        {new Date(claim.createdAt).toLocaleDateString()}
+                      </span>
+                    </div>
+
+                    <p className="text-sm font-semibold text-slate-900 truncate">
+                      {found ? `${found.title} (${found.building})` : `Found Item #${claim.foundReportId}`}
+                      {linkedLost ? ` · Linked: ${linkedLost.title}` : ''}
+                    </p>
+                    <p className="text-xs text-slate-600 truncate">
+                      Proof submitted: {claim.proofColorBrand} — {claim.proofIdentifyingMarks}
+                    </p>
+                    {claim.adminNotes && (
+                      <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded px-3 py-1.5 mt-1">
+                        <strong>Admin Decision Note:</strong> {claim.adminNotes}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('ai-matching')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#0f2557] bg-slate-100 hover:bg-slate-200 rounded"
+                    >
+                      View Details
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       {/* Potential Matches Involving My Reports */}
       <section className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
         <div className="flex items-center justify-between">
@@ -323,7 +419,7 @@ export function UserDashboard({
               AI Matches For Your Reports
             </h3>
             <p className="text-xs text-slate-500">
-              Review similarity scores and send a confirmation request to campus security
+              Inspect candidate matches and submit ownership proof for admin review
             </p>
           </div>
           <button
@@ -345,13 +441,14 @@ export function UserDashboard({
               const lost = reportById.get(m.lostReportId);
               const found = reportById.get(m.foundReportId);
               if (!lost || !found) return null;
+              const claim = myClaims.find((c) => c.foundReportId === found.id);
               return (
                 <div
                   key={m.id}
                   className="p-4 border border-slate-200 rounded-lg flex items-center justify-between gap-4"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#0f2557]">
+                    <p className="text-xs font-semibold text-[#0f2557] tabular-nums">
                       {m.similarityScore}% Match ·{' '}
                       <span className="capitalize">{m.status}</span>
                     </p>
@@ -359,9 +456,9 @@ export function UserDashboard({
                       {lost.title} ↔ {found.title}
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5 truncate">
-                      {m.userConfirmationRequested
-                        ? 'Confirmation requested — awaiting admin review'
-                        : 'Ready for your confirmation request'}
+                      {claim
+                        ? `Ownership claim: ${claim.status}`
+                        : 'Submit ownership details to verify'}
                     </p>
                   </div>
                   <button

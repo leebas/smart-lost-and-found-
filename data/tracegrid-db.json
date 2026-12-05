@@ -40,7 +40,11 @@
   "sessions": {
     "96e150fff1d80ca145313caba2c57052fe10b6ac803ccb8a": "demo-user-maya",
     "60deafb396390a28226f71aafa2afe6dbcb5be673d34b24f": "demo-user-maya",
-    "b3e74684cfb7555e6c810c9923247bee17255bf89d4b7dfb": "demo-admin-vance"
+    "b3e74684cfb7555e6c810c9923247bee17255bf89d4b7dfb": "demo-admin-vance",
+    "ac0ce454b0f1112778bcc34083783580cc4aed0a270512e0": "demo-user-maya",
+    "036de6337e09b0b982557751d8d4b6c8f6d2598671bf6c87": "demo-user-marcus",
+    "b8d35aed07fbde032289facd58a5bd011a7c6f303ede060e": "demo-admin-vance",
+    "fcaa7a99f6b747d1fc614cd26e5099d9f8bf72e8ee9d89ad": "demo-user-maya"
   },
   "reports": [
     {
@@ -408,6 +412,45 @@
       "reviewedAt": "2026-11-15T16:00:00.000Z"
     }
   ],
+  "claims": [
+    {
+      "id": "claim-demo-1",
+      "foundReportId": "rep-found-201",
+      "lostReportId": "rep-lost-101",
+      "matchId": "match-demo-1",
+      "claimantUserId": "demo-user-maya",
+      "claimantName": "Maya Lin",
+      "claimantEmail": "maya.lin@campus.edu",
+      "proofColorBrand": "Silver / Dell Inspiron 14",
+      "proofIdentifyingMarks": "Small scratch near the left USB-C port",
+      "proofDescription": "Left on the 2nd floor window study table; wallpaper shows CS project UML diagram.",
+      "proofLocationDetails": "Central Library 2nd Floor Study Table",
+      "status": "approved",
+      "adminNotes": "Verified USB-C port scratch and laptop details against custody item.",
+      "reviewedBy": "Elena Vance",
+      "reviewedAt": "2026-11-19T10:15:00.000Z",
+      "isDemo": true,
+      "createdAt": "2026-11-18T19:00:00.000Z",
+      "updatedAt": "2026-11-19T10:15:00.000Z"
+    },
+    {
+      "id": "claim-demo-2",
+      "foundReportId": "rep-found-203",
+      "lostReportId": "rep-lost-103",
+      "matchId": "match-demo-3",
+      "claimantUserId": "demo-user-maya",
+      "claimantName": "Maya Lin",
+      "claimantEmail": "maya.lin@campus.edu",
+      "proofColorBrand": "Black / Samsung Galaxy A54",
+      "proofIdentifyingMarks": "Small blue college sticker on the matte black back cover",
+      "proofDescription": "Lost near Canteen Table 4 right after lunch; lock screen displays a dark blue grid.",
+      "proofLocationDetails": "Student Union Canteen Table 4",
+      "status": "pending",
+      "isDemo": true,
+      "createdAt": "2026-11-19T14:05:00.000Z",
+      "updatedAt": "2026-11-19T14:05:00.000Z"
+    }
+  ],
   "notifications": [
     {
       "userId": "demo-user-marcus",
@@ -470,6 +513,16 @@
     }
   ],
   "activities": [
+    {
+      "actorName": "Maya Lin",
+      "actorRole": "user",
+      "action": "Reported lost item",
+      "targetTitle": "Private Test Keys",
+      "targetType": "lost",
+      "isDemo": false,
+      "id": "act-b5e27acb",
+      "createdAt": "2026-12-05T04:26:25.571Z"
+    },
     {
       "actorName": "Elena Vance",
       "actorRole": "admin",
@@ -638,5 +691,6 @@
       "isDemo": true,
       "createdAt": "2026-11-01T08:00:00.000Z"
     }
-  ]
+  ],
+  "privateImageFiles": {}
 }

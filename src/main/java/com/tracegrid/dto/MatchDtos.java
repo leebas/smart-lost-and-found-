@@ -73,5 +73,42 @@ public class MatchDtos {
                 m.getCreatedAt()
             );
         }
+
+        public static MatchResponse sanitizedFrom(SmartMatch m) {
+            List<String> sanitizedReasons = List.of(
+                "Category alignment score: " + m.getCategoryScore() + "%",
+                "Location proximity score: " + m.getLocationScore() + "% (" + m.getFoundItem().getBuilding() + ")",
+                "Date proximity score: " + m.getDateScore() + "%",
+                "Text & attribute signal: " + Math.round((m.getNameScore() + m.getDescriptionScore()) / 2.0) + "% (details masked)"
+            );
+            String sanitizedSummary = "Potential match (" + m.getSimilarityScore() + "% similarity) detected in "
+                + m.getFoundItem().getBuilding() + ". Found item specifics are hidden; submit ownership details to claim.";
+
+            return new MatchResponse(
+                m.getId(),
+                m.getLostItem().getId(),
+                m.getFoundItem().getId(),
+                m.getSimilarityScore(),
+                new BreakdownDto(
+                    m.getNameScore(),
+                    m.getDescriptionScore(),
+                    m.getCategoryScore(),
+                    m.getLocationScore(),
+                    m.getDateScore()
+                ),
+                sanitizedReasons,
+                sanitizedSummary,
+                m.getStatus().name().toLowerCase(),
+                m.getEngineSource(),
+                m.isDemo(),
+                m.isUserConfirmationRequested(),
+                m.getUserConfirmationNote(),
+                m.getRequestedBy(),
+                m.getRequestedAt(),
+                m.getReviewedBy(),
+                m.getReviewedAt(),
+                m.getCreatedAt()
+            );
+        }
     }
 }

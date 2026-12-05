@@ -6,6 +6,7 @@ import type { AppRoute } from '../components/AppShell';
 import type {
   CategoryRecord,
   ItemCategory,
+  ItemClaim,
   ItemReport,
   ReportStatus,
   ReportType,
@@ -15,6 +16,7 @@ import type {
 interface MyReportsPageProps {
   user: UserProfile;
   reports: ItemReport[];
+  claims: ItemClaim[];
   categories: CategoryRecord[];
   onRefreshAll: () => Promise<void>;
   onNavigate: (route: AppRoute) => void;
@@ -41,6 +43,7 @@ const VERIFICATION_STYLES: Record<
 export function MyReportsPage({
   user,
   reports,
+  claims,
   categories,
   onRefreshAll,
   onNavigate,
@@ -119,9 +122,9 @@ export function MyReportsPage({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">My Submitted Reports</h2>
+          <h2 className="text-xl font-bold text-slate-900">My Private Reports</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            View, edit, or delete your own lost and found reports and track admin verification &amp; recovery status.
+            Your lost item descriptions and uploaded images are private to you and campus administrators. Manage your submissions and linked claim status here.
           </p>
         </div>
 
@@ -280,12 +283,29 @@ export function MyReportsPage({
                       {rep.description}
                     </p>
 
-                    <div className="mt-2">
+                    <div className="mt-2 space-y-1">
                       <span
                         className={`inline-block px-2 py-0.5 text-[11px] font-medium border rounded ${verStyle.cls}`}
                       >
                         {verStyle.label}
                       </span>
+                      {claims
+                        .filter((c) => c.lostReportId === rep.id)
+                        .slice(0, 1)
+                        .map((linkedClaim) => (
+                          <p
+                            key={linkedClaim.id}
+                            className={`text-[11px] font-semibold capitalize ${
+                              linkedClaim.status === 'approved'
+                                ? 'text-emerald-700'
+                                : linkedClaim.status === 'rejected'
+                                ? 'text-red-600'
+                                : 'text-amber-700'
+                            }`}
+                          >
+                            Ownership Claim Status: {linkedClaim.status}
+                          </p>
+                        ))}
                       {rep.verificationStatus === 'rejected' && rep.rejectionReason && (
                         <p className="mt-1 text-[11px] text-red-600">
                           Reason: {rep.rejectionReason}

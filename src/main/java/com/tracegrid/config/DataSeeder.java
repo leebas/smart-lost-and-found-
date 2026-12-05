@@ -18,6 +18,7 @@ public class DataSeeder implements CommandLineRunner {
     private final LostItemRepository lostItemRepository;
     private final FoundItemRepository foundItemRepository;
     private final SmartMatchRepository matchRepository;
+    private final ClaimRepository claimRepository;
     private final NotificationRepository notificationRepository;
     private final ActivityLogRepository activityRepository;
     private final PasswordEncoder passwordEncoder;
@@ -29,6 +30,7 @@ public class DataSeeder implements CommandLineRunner {
         LostItemRepository lostItemRepository,
         FoundItemRepository foundItemRepository,
         SmartMatchRepository matchRepository,
+        ClaimRepository claimRepository,
         NotificationRepository notificationRepository,
         ActivityLogRepository activityRepository,
         PasswordEncoder passwordEncoder,
@@ -39,6 +41,7 @@ public class DataSeeder implements CommandLineRunner {
         this.lostItemRepository = lostItemRepository;
         this.foundItemRepository = foundItemRepository;
         this.matchRepository = matchRepository;
+        this.claimRepository = claimRepository;
         this.notificationRepository = notificationRepository;
         this.activityRepository = activityRepository;
         this.passwordEncoder = passwordEncoder;
@@ -148,9 +151,40 @@ public class DataSeeder implements CommandLineRunner {
             LocalDate.now().minusDays(4), "Blue Cover / Pearson",
             "Student notes written on page 12", FoundItem.Status.PENDING, admin);
 
-        createMatch(lostLaptop, foundLaptop, SmartMatch.MatchStatus.CONFIRMED, admin.getName());
-        createMatch(lostBag, foundBag, SmartMatch.MatchStatus.POTENTIAL, null);
+        SmartMatch laptopMatch = createMatch(lostLaptop, foundLaptop, SmartMatch.MatchStatus.CONFIRMED, admin.getName());
+        SmartMatch bagMatch = createMatch(lostBag, foundBag, SmartMatch.MatchStatus.POTENTIAL, null);
         createMatch(lostPhone, foundPhone, SmartMatch.MatchStatus.POTENTIAL, null);
+
+        if (claimRepository.count() == 0) {
+            Claim approvedClaim = new Claim();
+            approvedClaim.setFoundItem(foundLaptop);
+            approvedClaim.setLostItem(lostLaptop);
+            approvedClaim.setMatch(laptopMatch);
+            approvedClaim.setClaimant(maya);
+            approvedClaim.setProofColorBrand("Silver / Dell Inspiron 14");
+            approvedClaim.setProofIdentifyingMarks("Small scratch near left USB port");
+            approvedClaim.setProofDescription("Left on 2nd floor study table; BIOS asset tag ends in 4829.");
+            approvedClaim.setProofLocationDetails("Central Library 2nd Floor near quiet corner desk");
+            approvedClaim.setStatus(Claim.ClaimStatus.APPROVED);
+            approvedClaim.setAdminNotes("Serial & scratch verified against custody laptop.");
+            approvedClaim.setReviewedBy(admin.getName());
+            approvedClaim.setReviewedAt(java.time.LocalDateTime.now().minusDays(1));
+            approvedClaim.setDemo(true);
+            claimRepository.save(approvedClaim);
+
+            Claim pendingClaim = new Claim();
+            pendingClaim.setFoundItem(foundBag);
+            pendingClaim.setLostItem(lostBag);
+            pendingClaim.setMatch(bagMatch);
+            pendingClaim.setClaimant(marcus);
+            pendingClaim.setProofColorBrand("Dark Blue / Wildcraft");
+            pendingClaim.setProofIdentifyingMarks("Red keychain tag on front zipper pocket");
+            pendingClaim.setProofDescription("Contains a Java programming spiral notebook and black pen pouch.");
+            pendingClaim.setProofLocationDetails("Bench right outside Engineering Room 304");
+            pendingClaim.setStatus(Claim.ClaimStatus.PENDING);
+            pendingClaim.setDemo(true);
+            claimRepository.save(pendingClaim);
+        }
 
         Notification n1 = new Notification();
         n1.setTargetUserId(maya.getId());
@@ -241,7 +275,7 @@ public class DataSeeder implements CommandLineRunner {
         return foundItemRepository.save(r);
     }
 
-    private void createMatch(LostItem lost, FoundItem found, SmartMatch.MatchStatus status, String reviewedBy) {
+    private SmartMatch createMatch(LostItem lost, FoundItem found, SmartMatch.MatchStatus status, String reviewedBy) {
         var eval = matchingService.evaluatePair(lost, found);
         SmartMatch m = new SmartMatch();
         m.setLostItem(lost);
@@ -258,7 +292,7 @@ public class DataSeeder implements CommandLineRunner {
         m.setEngineSource("JAVA_SIMILARITY_ENGINE");
         m.setReviewedBy(reviewedBy);
         m.setDemo(true);
-        matchRepository.save(m);
+        return matchRepository.save(m);
     }
 
     private void logActivity(String actor, String role, String action, String target, String type) {

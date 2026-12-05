@@ -30,11 +30,37 @@ public class FoundItemController {
     }
 
     @GetMapping
-    public Map<String, List<ItemResponse>> listFoundItems(@RequestParam(required = false) String q) {
+    public Map<String, List<ItemResponse>> listFoundItems(
+        @RequestParam(required = false) String q,
+        Authentication authentication
+    ) {
+        User actor = (User) authentication.getPrincipal();
+        boolean isAdmin = actor.getRole() == User.Role.ADMIN;
+
         List<ItemResponse> items = foundItemService.searchFoundItems(q).stream()
-            .map(ItemResponse::fromFound)
+            .filter(item -> isAdmin
+                || item.getReporter().getId().equals(actor.getId())
+                || item.getVerificationStatus() != FoundItem.VerificationStatus.REJECTED)
+            .map(item -> (isAdmin || item.getReporter().getId().equals(actor.getId()))
+                ? ItemResponse.fromFound(item)
+                : ItemResponse.maskedFound(item))
             .toList();
         return Map.of("items", items);
+    }
+
+    @GetMapping("/{id}")
+    public Map<String, ItemResponse> getFoundItem(
+        @PathVariable Long id,
+        Authentication authentication
+    ) {
+        User actor = (User) authentication.getPrincipal();
+        boolean isAdmin = actor.getRole() == User.Role.ADMIN;
+        FoundItem item = foundItemService.getFoundItemById(id);
+        boolean isOwner = item.getReporter().getId().equals(actor.getId());
+        if (!isAdmin && !isOwner && item.getVerificationStatus() == FoundItem.VerificationStatus.REJECTED) {
+            throw new SecurityException("This item report is not accessible.");
+        }
+        return Map.of("item", (isAdmin || isOwner) ? ItemResponse.fromFound(item) : ItemResponse.maskedFound(item));
     }
 
     @PostMapping

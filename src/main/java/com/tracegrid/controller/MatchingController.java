@@ -39,10 +39,9 @@ public class MatchingController {
         List<MatchResponse> list = matchRepository.findAllByOrderBySimilarityScoreDescCreatedAtDesc()
             .stream()
             .filter(m -> isAdmin
-                || m.isDemo()
                 || m.getLostItem().getReporter().getId().equals(currentUser.getId())
                 || m.getFoundItem().getReporter().getId().equals(currentUser.getId()))
-            .map(MatchResponse::from)
+            .map(m -> isAdmin ? MatchResponse.from(m) : MatchResponse.sanitizedFrom(m))
             .toList();
         return Map.of("matches", list);
     }
@@ -58,16 +57,15 @@ public class MatchingController {
 
         List<MatchResponse> newlyEvaluated = matchingService.runMatching(lostItemId, actor)
             .stream()
-            .map(MatchResponse::from)
+            .map(m -> isAdmin ? MatchResponse.from(m) : MatchResponse.sanitizedFrom(m))
             .toList();
 
         List<MatchResponse> all = matchRepository.findAllByOrderBySimilarityScoreDescCreatedAtDesc()
             .stream()
             .filter(m -> isAdmin
-                || m.isDemo()
                 || m.getLostItem().getReporter().getId().equals(actor.getId())
                 || m.getFoundItem().getReporter().getId().equals(actor.getId()))
-            .map(MatchResponse::from)
+            .map(m -> isAdmin ? MatchResponse.from(m) : MatchResponse.sanitizedFrom(m))
             .toList();
         return Map.of("matches", all, "newlyEvaluated", newlyEvaluated);
     }
@@ -79,9 +77,10 @@ public class MatchingController {
         Authentication authentication
     ) {
         User actor = (User) authentication.getPrincipal();
+        boolean isAdmin = actor.getRole() == User.Role.ADMIN;
         String note = request != null ? request.note() : null;
         SmartMatch updated = matchingService.requestConfirmation(id, note, actor);
-        return Map.of("match", MatchResponse.from(updated));
+        return Map.of("match", isAdmin ? MatchResponse.from(updated) : MatchResponse.sanitizedFrom(updated));
     }
 
     @PatchMapping("/{id}/status")

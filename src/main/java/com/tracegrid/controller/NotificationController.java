@@ -31,9 +31,14 @@ public class NotificationController {
 
     @PatchMapping("/{id}/read")
     @Transactional
-    public Map<String, Boolean> markRead(@PathVariable Long id) {
+    public Map<String, Boolean> markRead(@PathVariable Long id, Authentication authentication) {
+        User user = (User) authentication.getPrincipal();
         Notification n = notificationRepository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("Notification not found."));
+        boolean isAdmin = user.getRole() == User.Role.ADMIN;
+        if (!isAdmin && (n.getTargetUserId() == null || !n.getTargetUserId().equals(user.getId()))) {
+            throw new SecurityException("You are not authorized to update this notification.");
+        }
         n.setRead(true);
         notificationRepository.save(n);
         return Map.of("ok", true);
@@ -53,8 +58,15 @@ public class NotificationController {
 
     @DeleteMapping("/{id}")
     @Transactional
-    public Map<String, Boolean> deleteNotification(@PathVariable Long id) {
-        notificationRepository.deleteById(id);
+    public Map<String, Boolean> deleteNotification(@PathVariable Long id, Authentication authentication) {
+        User user = (User) authentication.getPrincipal();
+        Notification n = notificationRepository.findById(id)
+            .orElseThrow(() -> new IllegalArgumentException("Notification not found."));
+        boolean isAdmin = user.getRole() == User.Role.ADMIN;
+        if (!isAdmin && (n.getTargetUserId() == null || !n.getTargetUserId().equals(user.getId()))) {
+            throw new SecurityException("You are not authorized to delete this notification.");
+        }
+        notificationRepository.delete(n);
         return Map.of("ok", true);
     }
 }

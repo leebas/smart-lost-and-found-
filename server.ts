@@ -7,9 +7,11 @@ import { evaluateMatchesWithGemini } from './server/aiMatcher.ts';
 import { evaluatePairAlgorithmically } from './server/matchingEngine.ts';
 import { store, verifyPassword, type StoredUser } from './server/store.ts';
 import type {
+  ClaimStatus,
   ItemReport,
   PublicSummary,
   ReportStatus,
+  SmartMatch,
   UserRole,
   VerificationStatus,
 } from './src/types.ts';
@@ -62,6 +64,51 @@ function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
     return;
   }
   next();
+}
+
+function sanitizeReportForViewer(report: ItemReport, viewer: StoredUser): ItemReport {
+  if (viewer.role === 'admin' || report.userId === viewer.id) {
+    return report;
+  }
+  return {
+    ...report,
+    title: `Found ${report.category} Item`,
+    description:
+      'Detailed description is hidden to prevent false claims. Submit an ownership claim with identifying proof to verify.',
+    location: `${report.building} · Exact location verified by admin`,
+    colorBrand: 'Hidden for ownership verification',
+    identifyingMarks: 'Hidden for ownership verification',
+    contactPreference: 'Campus Security Verification Desk',
+    imageUrl: undefined,
+    reporterName: 'Verified Finder',
+    reporterEmail: 'protected',
+    isMasked: true,
+  };
+}
+
+function sanitizeMatchForViewer(
+  match: SmartMatch,
+  found: ItemReport | undefined,
+  viewer: StoredUser
+): SmartMatch {
+  if (viewer.role === 'admin') {
+    return match;
+  }
+  return {
+    ...match,
+    reasons: [
+      `Item name & brand similarity: ${match.breakdown.nameScore}%`,
+      `Description & marks similarity: ${match.breakdown.descriptionScore}%`,
+      match.breakdown.categoryScore === 100
+        ? `Exact category match (${found?.category ?? 'Matched'})`
+        : `Category similarity: ${match.breakdown.categoryScore}%`,
+      match.breakdown.locationScore >= 80
+        ? `Same campus building (${found?.building ?? 'Verified'})`
+        : `Location proximity: ${match.breakdown.locationScore}%`,
+      `Date proximity: ${match.breakdown.dateScore}%`,
+    ],
+    aiSummary: `${match.similarityScore}% candidate match detected in ${found?.building ?? 'Campus'}. Submit ownership proof for administrator verification.`,
+  };
 }
 
 function getCliArg(flag: string): string | undefined {
@@ -282,7 +329,7 @@ async function startServer() {
     res.json({ categories: store.getState().categories });
   });
 
-  // Reports CRUD
+  // Reports CRUD (lost items are strictly private to owner + admin; found items are masked for non-owners)
   app.get('/api/reports', requireAuth, (req: AuthedRequest, res) => {
     const user = req.user!;
     const state = store.getState();
@@ -290,11 +337,62 @@ async function startServer() {
       res.json({ reports: state.reports });
       return;
     }
-    // Users see all non-rejected available items plus their own reports (even if rejected)
-    const visible = state.reports.filter(
-      (r) => r.userId === user.id || r.verificationStatus !== 'rejected'
-    );
+    const visible = state.reports
+      .filter(
+        (r) =>
+          r.userId === user.id ||
+          (r.type === 'found' && r.verificationStatus !== 'rejected')
+      )
+      .map((r) => sanitizeReportForViewer(r, user));
     res.json({ reports: visible });
+  });
+
+  app.get('/api/reports/:id', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const reportId = String(req.params.id);
+    const report = store.getState().reports.find((r) => r.id === reportId);
+    if (!report) {
+      res.status(404).json({ error: 'Report not found.' });
+      return;
+    }
+    if (
+      user.role !== 'admin' &&
+      report.userId !== user.id &&
+      (report.type === 'lost' || report.verificationStatus === 'rejected')
+    ) {
+      res.status(403).json({ error: 'You do not have permission to view this private report.' });
+      return;
+    }
+    res.json({ report: sanitizeReportForViewer(report, user) });
+  });
+
+  app.get('/api/reports/:id/image', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const reportId = String(req.params.id);
+    const report = store.getState().reports.find((r) => r.id === reportId);
+    if (!report) {
+      res.status(404).json({ error: 'Report not found.' });
+      return;
+    }
+    if (user.role !== 'admin' && report.userId !== user.id) {
+      res.status(403).json({ error: 'You are not authorized to access this item image.' });
+      return;
+    }
+    const privatePath = store.getPrivateImageFilePath(report.id);
+    if (privatePath) {
+      res.sendFile(privatePath);
+      return;
+    }
+    if (report.imageUrl && report.imageUrl.startsWith('/src/assets/images/')) {
+      const assetsBase = path.resolve(ROOT_DIR, 'src', 'assets', 'images');
+      const safeName = path.basename(report.imageUrl);
+      const assetPath = path.resolve(assetsBase, safeName);
+      if (assetPath.startsWith(assetsBase + path.sep) && fs.existsSync(assetPath)) {
+        res.sendFile(assetPath);
+        return;
+      }
+    }
+    res.status(404).json({ error: 'Image not found for this report.' });
   });
 
   app.post('/api/reports', requireAuth, (req: AuthedRequest, res) => {
@@ -404,19 +502,18 @@ async function startServer() {
       return;
     }
     const reportById = new Map(state.reports.map((r) => [r.id, r]));
-    const scoped = state.matches.filter((m) => {
-      const lost = reportById.get(m.lostReportId);
-      const found = reportById.get(m.foundReportId);
-      return (
-        lost?.userId === user.id ||
-        found?.userId === user.id ||
-        m.isDemo
-      );
-    });
+    const scoped = state.matches
+      .filter((m) => {
+        const lost = reportById.get(m.lostReportId);
+        const found = reportById.get(m.foundReportId);
+        return lost?.userId === user.id || found?.userId === user.id;
+      })
+      .map((m) => sanitizeMatchForViewer(m, reportById.get(m.foundReportId), user));
     res.json({ matches: scoped });
   });
 
   app.post('/api/matches/run', requireAuth, async (req: AuthedRequest, res) => {
+    const user = req.user!;
     const { reportId, mode = 'algorithmic' } = req.body as {
       reportId?: string;
       mode?: 'algorithmic' | 'gemini';
@@ -430,10 +527,26 @@ async function startServer() {
         res.status(404).json({ error: 'Target report not found.' });
         return;
       }
+      if (user.role !== 'admin' && found.userId !== user.id) {
+        res.status(403).json({ error: 'You can only run matching on your own reports.' });
+        return;
+      }
       targetReports = [found];
+    } else if (user.role === 'admin') {
+      targetReports = state.reports.filter(
+        (r) =>
+          r.type === 'lost' &&
+          r.status !== 'resolved' &&
+          r.status !== 'archived' &&
+          r.verificationStatus !== 'rejected'
+      );
     } else {
       targetReports = state.reports.filter(
-        (r) => r.type === 'lost' && r.status !== 'resolved' && r.status !== 'archived'
+        (r) =>
+          r.userId === user.id &&
+          r.status !== 'resolved' &&
+          r.status !== 'archived' &&
+          r.verificationStatus !== 'rejected'
       );
     }
 
@@ -451,7 +564,8 @@ async function startServer() {
           (r) =>
             r.type === oppositeType &&
             r.status !== 'resolved' &&
-            r.status !== 'archived'
+            r.status !== 'archived' &&
+            r.verificationStatus !== 'rejected'
         );
         if (candidates.length === 0) continue;
 
@@ -497,7 +611,7 @@ async function startServer() {
             store.addNotification({
               userId: lost.userId,
               title: `${ev.similarityScore}% Match Found: ${lost.title}`,
-              message: ev.aiSummary,
+              message: `A candidate found item in ${found?.building ?? 'Campus'} matched your report. Submit ownership proof for administrator verification.`,
               category: 'match_found',
               relatedMatchId: saved.id,
               relatedReportId: lost.id,
@@ -509,17 +623,37 @@ async function startServer() {
       }
 
       store.addActivity({
-        actorName: req.user!.name,
-        actorRole: req.user!.role,
+        actorName: user.name,
+        actorRole: user.role,
         action: `Ran ${mode === 'gemini' ? 'Gemini AI' : 'NLP Similarity'} matching (${generatedMatches.length} pairs)`,
         targetTitle: reportId ? targetReports[0].title : 'Active Inventory',
         targetType: 'match',
         isDemo: false,
       });
 
+      const latestState = store.getState();
+      const reportById = new Map(latestState.reports.map((r) => [r.id, r]));
+      const visibleMatches =
+        user.role === 'admin'
+          ? latestState.matches
+          : latestState.matches
+              .filter((m) => {
+                const l = reportById.get(m.lostReportId);
+                const f = reportById.get(m.foundReportId);
+                return l?.userId === user.id || f?.userId === user.id;
+              })
+              .map((m) => sanitizeMatchForViewer(m, reportById.get(m.foundReportId), user));
+
+      const visibleNew =
+        user.role === 'admin'
+          ? generatedMatches
+          : generatedMatches.map((m) =>
+              sanitizeMatchForViewer(m, reportById.get(m.foundReportId), user)
+            );
+
       res.json({
-        matches: store.getState().matches,
-        newlyEvaluated: generatedMatches,
+        matches: visibleMatches,
+        newlyEvaluated: visibleNew,
       });
     } catch (error) {
       const message =
@@ -544,15 +678,137 @@ async function startServer() {
     if (
       req.user!.role !== 'admin' &&
       lost?.userId !== req.user!.id &&
-      found?.userId !== req.user!.id &&
-      !match.isDemo
+      found?.userId !== req.user!.id
     ) {
       res.status(403).json({ error: 'You cannot request confirmation for another user report.' });
       return;
     }
     const updated = store.requestMatchConfirmation(matchId, req.user!.name, note);
-    res.json({ match: updated });
+    res.json({
+      match: updated
+        ? sanitizeMatchForViewer(updated, found, req.user!)
+        : null,
+    });
   });
+
+  // Ownership Claims & Proof-of-Ownership Verification endpoints
+  app.get('/api/claims', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const claims = store.getState().claims;
+    if (user.role === 'admin') {
+      res.json({ claims });
+      return;
+    }
+    res.json({
+      claims: claims.filter((c) => c.claimantUserId === user.id),
+    });
+  });
+
+  app.post('/api/claims', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const body = req.body as {
+      foundReportId?: string;
+      lostReportId?: string;
+      matchId?: string;
+      proofColorBrand?: string;
+      proofIdentifyingMarks?: string;
+      proofDescription?: string;
+      proofLocationDetails?: string;
+    };
+
+    if (
+      !body.foundReportId ||
+      !body.proofColorBrand?.trim() ||
+      !body.proofIdentifyingMarks?.trim() ||
+      !body.proofDescription?.trim()
+    ) {
+      res.status(400).json({
+        error:
+          'Found item ID, color/brand proof, identifying marks, and detailed description are required to prove ownership.',
+      });
+      return;
+    }
+
+    const state = store.getState();
+    const foundReport = state.reports.find(
+      (r) => r.id === body.foundReportId && r.type === 'found'
+    );
+    if (!foundReport) {
+      res.status(404).json({ error: 'Target found item report was not found.' });
+      return;
+    }
+    if (foundReport.verificationStatus === 'rejected' || foundReport.status === 'resolved') {
+      res.status(400).json({ error: 'This found item is no longer open for claims.' });
+      return;
+    }
+    if (foundReport.userId === user.id && user.role !== 'admin') {
+      res.status(400).json({ error: 'You cannot submit an ownership claim on a found report you submitted yourself.' });
+      return;
+    }
+
+    if (body.lostReportId) {
+      const lostReport = state.reports.find(
+        (r) => r.id === body.lostReportId && r.type === 'lost'
+      );
+      if (!lostReport) {
+        res.status(404).json({ error: 'Linked lost item report not found.' });
+        return;
+      }
+      if (lostReport.userId !== user.id && user.role !== 'admin') {
+        res.status(403).json({ error: 'You can only link your own lost item report to a claim.' });
+        return;
+      }
+    }
+
+    const duplicatePending = state.claims.some(
+      (c) =>
+        c.foundReportId === foundReport.id &&
+        c.claimantUserId === user.id &&
+        c.status === 'pending'
+    );
+    if (duplicatePending) {
+      res.status(409).json({
+        error: 'You already have a pending ownership claim for this found item awaiting administrator review.',
+      });
+      return;
+    }
+
+    const claim = store.createClaim({
+      foundReportId: foundReport.id,
+      lostReportId: body.lostReportId,
+      matchId: body.matchId,
+      claimant: user,
+      proofColorBrand: body.proofColorBrand,
+      proofIdentifyingMarks: body.proofIdentifyingMarks,
+      proofDescription: body.proofDescription,
+      proofLocationDetails: body.proofLocationDetails,
+    });
+
+    res.status(201).json({ claim });
+  });
+
+  app.patch(
+    '/api/admin/claims/:id/verify',
+    requireAuth,
+    requireAdmin,
+    (req: AuthedRequest, res) => {
+      const claimId = String(req.params.id);
+      const { status, adminNotes } = req.body as {
+        status?: ClaimStatus;
+        adminNotes?: string;
+      };
+      if (status !== 'approved' && status !== 'rejected') {
+        res.status(400).json({ error: 'Claim decision must be approved or rejected.' });
+        return;
+      }
+      const updated = store.verifyClaim(claimId, status, req.user!.name, adminNotes);
+      if (!updated) {
+        res.status(404).json({ error: 'Claim record not found.' });
+        return;
+      }
+      res.json({ claim: updated });
+    }
+  );
 
   // Only Admin can approve, reject, or resolve matches
   app.patch(
@@ -585,17 +841,24 @@ async function startServer() {
     const user = req.user!;
     const state = store.getState();
     const items = state.notifications.filter(
-      (n) => user.role === 'admin' || n.userId === user.id || n.userId === 'all'
+      (n) => user.role === 'admin' || n.userId === user.id
     );
     res.json({ notifications: items });
   });
 
-  app.patch('/api/notifications/:id/read', requireAuth, (req, res) => {
-    const ok = store.markNotificationRead(String(req.params.id));
-    if (!ok) {
+  app.patch('/api/notifications/:id/read', requireAuth, (req: AuthedRequest, res) => {
+    const notif = store
+      .getState()
+      .notifications.find((n) => n.id === String(req.params.id));
+    if (!notif) {
       res.status(404).json({ error: 'Notification not found.' });
       return;
     }
+    if (req.user!.role !== 'admin' && notif.userId !== req.user!.id) {
+      res.status(403).json({ error: 'You cannot modify another user notification.' });
+      return;
+    }
+    store.markNotificationRead(notif.id);
     res.json({ ok: true });
   });
 
@@ -604,12 +867,19 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.delete('/api/notifications/:id', requireAuth, (req, res) => {
-    const ok = store.deleteNotification(String(req.params.id));
-    if (!ok) {
+  app.delete('/api/notifications/:id', requireAuth, (req: AuthedRequest, res) => {
+    const notif = store
+      .getState()
+      .notifications.find((n) => n.id === String(req.params.id));
+    if (!notif) {
       res.status(404).json({ error: 'Notification not found.' });
       return;
     }
+    if (req.user!.role !== 'admin' && notif.userId !== req.user!.id) {
+      res.status(403).json({ error: 'You cannot delete another user notification.' });
+      return;
+    }
+    store.deleteNotification(notif.id);
     res.json({ ok: true });
   });
 
@@ -895,7 +1165,47 @@ async function startServer() {
         language: 'java',
         group: 'Matching Module',
         explanation:
-          'REST controller exposing role-scoped match listings, similarity engine execution, user match confirmation requests, and @PreAuthorize ADMIN-only match approval/rejection.',
+          'REST controller exposing strictly owner/admin-scoped match listings with privacy masking, similarity engine execution, and @PreAuthorize ADMIN-only match approval/rejection.',
+      },
+      {
+        id: 'ClaimController.java',
+        title: 'ClaimController.java',
+        fileName: 'ClaimController.java',
+        relativePath: 'src/main/java/com/tracegrid/controller/ClaimController.java',
+        language: 'java',
+        group: 'Claim Verification Module',
+        explanation:
+          'REST controller allowing claimants to submit ownership proof for found items, track their own claim statuses, and restricting claim approval/rejection to ADMIN users.',
+      },
+      {
+        id: 'ClaimService.java',
+        title: 'ClaimService.java',
+        fileName: 'ClaimService.java',
+        relativePath: 'src/main/java/com/tracegrid/service/ClaimService.java',
+        language: 'java',
+        group: 'Claim Verification Module',
+        explanation:
+          'Service layer managing proof-of-ownership validation, duplicate pending claim checks, admin approval/rejection workflows, match status updates, and claimant notifications.',
+      },
+      {
+        id: 'Claim.java',
+        title: 'Claim.java',
+        fileName: 'Claim.java',
+        relativePath: 'src/main/java/com/tracegrid/entity/Claim.java',
+        language: 'java',
+        group: 'Claim Verification Module',
+        explanation:
+          'JPA entity mapped to the MySQL claims table storing ownership proof attributes, claim status (PENDING, APPROVED, REJECTED), and administrator verification metadata.',
+      },
+      {
+        id: 'ItemImageController.java',
+        title: 'ItemImageController.java',
+        fileName: 'ItemImageController.java',
+        relativePath: 'src/main/java/com/tracegrid/controller/ItemImageController.java',
+        language: 'java',
+        group: 'Security & Media Module',
+        explanation:
+          'Authenticated media controller that verifies owner or ADMIN permissions and path confinement before serving private uploaded item images.',
       },
       {
         id: 'AdminController.java',
@@ -919,7 +1229,7 @@ async function startServer() {
         language: 'java',
         group: 'Database & Config',
         explanation:
-          'Configures the MySQL DataSource bean, enables Spring Data JPA repositories, and pairs with schema.sql to define MySQL tables and foreign keys.',
+          'Configures the MySQL DataSource bean, enables Spring Data JPA repositories, and pairs with schema.sql to define MySQL tables including claims and foreign keys.',
       },
       {
         id: 'application.properties',

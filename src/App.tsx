@@ -24,6 +24,7 @@ import { UserProfilePage } from './pages/UserProfilePage';
 import type {
   ActivityLog,
   CategoryRecord,
+  ItemClaim,
   ItemReport,
   NotificationItem,
   PublicSummary,
@@ -104,6 +105,7 @@ export default function App() {
   const [summary, setSummary] = useState<PublicSummary | null>(null);
   const [reports, setReports] = useState<ItemReport[]>([]);
   const [matches, setMatches] = useState<SmartMatch[]>([]);
+  const [claims, setClaims] = useState<ItemClaim[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [activities, setActivities] = useState<ActivityLog[]>([]);
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
@@ -118,9 +120,10 @@ export default function App() {
   }, []);
 
   const loadWorkspaceData = useCallback(async () => {
-    const [repRes, matchRes, notifRes, actRes, catRes, sumRes] = await Promise.all([
+    const [repRes, matchRes, claimRes, notifRes, actRes, catRes, sumRes] = await Promise.all([
       api.getReports(),
       api.getMatches(),
+      api.getClaims(),
       api.getNotifications(),
       api.getActivities(),
       api.getCategories(),
@@ -128,6 +131,7 @@ export default function App() {
     ]);
     setReports(repRes.reports);
     setMatches(matchRes.matches);
+    setClaims(claimRes.claims);
     setNotifications(notifRes.notifications);
     setActivities(actRes.activities);
     setCategories(catRes.categories);
@@ -211,6 +215,7 @@ export default function App() {
     setUser(null);
     setReports([]);
     setMatches([]);
+    setClaims([]);
     setNotifications([]);
     setActivities([]);
     setCategories([]);
@@ -248,7 +253,8 @@ export default function App() {
   const isAdmin = user.role === 'admin';
   const unreadCount = notifications.filter((n) => !n.read).length;
   const pendingAdminCount = isAdmin
-    ? matches.filter((m) => m.status === 'potential' && m.userConfirmationRequested).length +
+    ? claims.filter((c) => c.status === 'pending').length +
+      matches.filter((m) => m.status === 'potential' && m.userConfirmationRequested).length +
       reports.filter((r) => r.verificationStatus === 'pending_review').length
     : 0;
 
@@ -294,6 +300,7 @@ export default function App() {
               user={user}
               reports={reports}
               matches={matches}
+              claims={claims}
               activities={activities}
               onRefreshAll={loadWorkspaceData}
               onNavigate={handleNavigate}
@@ -326,6 +333,7 @@ export default function App() {
             <AdminMatchVerificationPage
               reports={reports}
               matches={matches}
+              claims={claims}
               onRefreshAll={loadWorkspaceData}
             />
           )}
@@ -367,6 +375,7 @@ export default function App() {
               user={user}
               reports={reports}
               matches={matches}
+              claims={claims}
               notifications={notifications}
               onNavigate={handleNavigate}
             />
@@ -396,9 +405,12 @@ export default function App() {
 
           {effectiveRoute === 'search-items' && (
             <SearchItemsPage
+              user={user}
               reports={reports}
+              claims={claims}
               categories={categories}
               onNavigate={handleNavigate}
+              onRefreshAll={loadWorkspaceData}
             />
           )}
 
@@ -407,6 +419,7 @@ export default function App() {
               user={user}
               reports={reports}
               matches={matches}
+              claims={claims}
               onRefreshAll={loadWorkspaceData}
             />
           )}
@@ -415,6 +428,7 @@ export default function App() {
             <MyReportsPage
               user={user}
               reports={reports}
+              claims={claims}
               categories={categories}
               onRefreshAll={loadWorkspaceData}
               onNavigate={handleNavigate}

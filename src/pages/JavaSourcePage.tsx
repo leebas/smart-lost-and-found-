@@ -265,7 +265,9 @@ export function JavaSourcePage() {
 
   const displayedLang: 'java' | 'properties' | 'sql' =
     activeFile && showSecondarySql && activeFile.secondaryCode
-      ? 'sql'
+      ? displayedFileName.endsWith('.sql')
+        ? 'sql'
+        : 'java'
       : activeFile?.language ?? 'java';
 
   const handleSelectFile = (id: string) => {

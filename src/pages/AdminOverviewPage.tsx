@@ -12,12 +12,19 @@ import {
 import { api } from '../api/client';
 import { IntakeTrendChart } from '../components/AnalyticsCharts';
 import type { AppRoute } from '../components/AppShell';
-import type { ActivityLog, ItemReport, SmartMatch, UserProfile } from '../types';
+import type {
+  ActivityLog,
+  ItemClaim,
+  ItemReport,
+  SmartMatch,
+  UserProfile,
+} from '../types';
 
 interface AdminOverviewPageProps {
   user: UserProfile;
   reports: ItemReport[];
   matches: SmartMatch[];
+  claims: ItemClaim[];
   activities: ActivityLog[];
   onRefreshAll: () => Promise<void>;
   onNavigate: (route: AppRoute) => void;
@@ -26,6 +33,7 @@ interface AdminOverviewPageProps {
 export function AdminOverviewPage({
   reports,
   matches,
+  claims,
   activities,
   onRefreshAll,
   onNavigate,
@@ -53,6 +61,7 @@ export function AdminOverviewPage({
   const pendingVerifications = reports.filter(
     (r) => r.verificationStatus === 'pending_review'
   );
+  const pendingClaims = claims.filter((c) => c.status === 'pending');
   const confirmationRequests = matches.filter(
     (m) => m.status === 'potential' && m.userConfirmationRequested
   );
@@ -192,15 +201,15 @@ export function AdminOverviewPage({
         <div className="bg-white border border-slate-200 rounded-lg p-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500">
-              Match Approval Queue
+              Claims &amp; Match Queue
             </span>
             <CheckSquare className="w-4 h-4 text-[#1e40af]" />
           </div>
           <p className="mt-2.5 text-2xl font-bold text-[#0f2557] font-mono tabular-nums">
-            {matches.filter((m) => m.status === 'potential').length}
+            {pendingClaims.length}
           </p>
           <p className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
-            {confirmationRequests.length} user confirmation requests
+            pending claims · {confirmationRequests.length} match requests
           </p>
         </div>
 
@@ -241,7 +250,7 @@ export function AdminOverviewPage({
                 { route: 'admin-users', label: 'Manage User Accounts' },
                 { route: 'admin-lost', label: 'Verify Lost Item Reports' },
                 { route: 'admin-found', label: 'Verify Found Item Reports' },
-                { route: 'admin-matches', label: 'Approve / Reject AI Matches' },
+                { route: 'admin-matches', label: 'Verify Claims & AI Matches' },
                 { route: 'admin-categories', label: 'Manage Item Categories' },
                 { route: 'admin-reports', label: 'Generate System Reports' },
               ] as const

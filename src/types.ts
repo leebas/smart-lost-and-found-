@@ -10,6 +10,8 @@ export type VerificationStatus = 'pending_review' | 'verified' | 'rejected';
 
 export type MatchStatus = 'potential' | 'confirmed' | 'rejected' | 'resolved';
 
+export type ClaimStatus = 'pending' | 'approved' | 'rejected';
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -53,6 +55,7 @@ export interface ItemReport {
   reporterName: string;
   reporterEmail: string;
   isDemo: boolean;
+  isMasked?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -85,12 +88,33 @@ export interface SmartMatch {
   reviewedAt?: string;
 }
 
+export interface ItemClaim {
+  id: string;
+  foundReportId: string;
+  lostReportId?: string;
+  matchId?: string;
+  claimantUserId: string;
+  claimantName: string;
+  claimantEmail: string;
+  proofColorBrand: string;
+  proofIdentifyingMarks: string;
+  proofDescription: string;
+  proofLocationDetails?: string;
+  status: ClaimStatus;
+  adminNotes?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  isDemo: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface NotificationItem {
   id: string;
   userId: string;
   title: string;
   message: string;
-  category: 'match_found' | 'status_update' | 'admin_review' | 'system';
+  category: 'match_found' | 'status_update' | 'admin_review' | 'claim_update' | 'system';
   relatedMatchId?: string;
   relatedReportId?: string;
   read: boolean;
@@ -104,7 +128,7 @@ export interface ActivityLog {
   actorRole: UserRole;
   action: string;
   targetTitle: string;
-  targetType: 'lost' | 'found' | 'match' | 'user' | 'category';
+  targetType: 'lost' | 'found' | 'match' | 'claim' | 'user' | 'category';
   isDemo: boolean;
   createdAt: string;
 }

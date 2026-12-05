@@ -5,6 +5,8 @@ import { fileURLToPath } from 'url';
 import type {
   ActivityLog,
   CategoryRecord,
+  ClaimStatus,
+  ItemClaim,
   ItemReport,
   NotificationItem,
   SmartMatch,
@@ -22,14 +24,68 @@ export interface DatabaseSchema {
   sessions: Record<string, string>;
   reports: ItemReport[];
   matches: SmartMatch[];
+  claims: ItemClaim[];
   notifications: NotificationItem[];
   activities: ActivityLog[];
   categories: CategoryRecord[];
+  privateImageFiles: Record<string, string>;
 }
 
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(SERVER_DIR, '..', 'data');
+const PRIVATE_UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const DB_PATH = path.join(DATA_DIR, 'tracegrid-db.json');
+
+const ALLOWED_IMAGE_MIMES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+function ensureUploadDir() {
+  if (!fs.existsSync(PRIVATE_UPLOAD_DIR)) {
+    fs.mkdirSync(PRIVATE_UPLOAD_DIR, { recursive: true });
+  }
+}
+
+export function savePrivateImageFromDataUrl(dataUrl: string): string {
+  ensureUploadDir();
+  const match = /^data:(image\/[a-zA-Z0-9+.-]+);base64,([A-Za-z0-9+/=]+)$/.exec(
+    dataUrl.trim()
+  );
+  if (!match) {
+    throw new Error('Invalid image upload format. Please upload a valid PNG, JPG, WEBP, or GIF image.');
+  }
+  const mime = match[1].toLowerCase();
+  const ext = ALLOWED_IMAGE_MIMES[mime];
+  if (!ext) {
+    throw new Error('Unsupported image type. Only JPG, PNG, WEBP, or GIF files are permitted.');
+  }
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length === 0 || buffer.length > 3 * 1024 * 1024) {
+    throw new Error('Uploaded image must be non-empty and under 3 MB.');
+  }
+  const filename = `img-${crypto.randomUUID()}.${ext}`;
+  const resolved = path.resolve(PRIVATE_UPLOAD_DIR, filename);
+  if (!resolved.startsWith(PRIVATE_UPLOAD_DIR + path.sep)) {
+    throw new Error('Invalid image storage path.');
+  }
+  fs.writeFileSync(resolved, buffer);
+  return filename;
+}
+
+export function resolvePrivateImagePath(filename: string): string | null {
+  if (!filename) return null;
+  const safeBase = path.basename(filename);
+  const resolved = path.resolve(PRIVATE_UPLOAD_DIR, safeBase);
+  if (!resolved.startsWith(PRIVATE_UPLOAD_DIR + path.sep)) {
+    return null;
+  }
+  if (!fs.existsSync(resolved)) return null;
+  return resolved;
+}
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -74,7 +130,7 @@ export function buildDefaultCategories(): CategoryRecord[] {
   }));
 }
 
-export function buildDemoSeed(): Omit<DatabaseSchema, 'sessions'> {
+export function buildDemoSeed(): Omit<DatabaseSchema, 'sessions' | 'privateImageFiles'> {
   const demoUsers: StoredUser[] = [
     {
       id: 'demo-user-maya',
@@ -541,16 +597,58 @@ export function buildDemoSeed(): Omit<DatabaseSchema, 'sessions'> {
     },
     {
       id: 'notif-demo-3',
-      userId: 'all',
-      title: '93% Match Pending Check: Dark Blue College Backpack',
+      userId: 'demo-user-marcus',
+      title: '93% Match Found: Dark Blue College Backpack',
       message:
-        'Matching system paired the lost backpack near Engineering Room 304 with a found bag report.',
-      category: 'admin_review',
+        'Matching system paired your lost backpack report near Engineering Room 304 with a found item. Submit ownership proof to claim.',
+      category: 'match_found',
       relatedMatchId: 'match-demo-2',
       relatedReportId: 'rep-lost-102',
-      read: true,
+      read: false,
       isDemo: true,
       createdAt: '2026-11-17T19:46:00.000Z',
+    },
+  ];
+
+  const demoClaims: ItemClaim[] = [
+    {
+      id: 'claim-demo-1',
+      foundReportId: 'rep-found-201',
+      lostReportId: 'rep-lost-101',
+      matchId: 'match-demo-1',
+      claimantUserId: 'demo-user-maya',
+      claimantName: 'Maya Lin',
+      claimantEmail: 'maya.lin@campus.edu',
+      proofColorBrand: 'Silver / Dell Inspiron 14',
+      proofIdentifyingMarks: 'Small scratch near the left USB-C port',
+      proofDescription:
+        'Left on the 2nd floor window study table; wallpaper shows CS project UML diagram.',
+      proofLocationDetails: 'Central Library 2nd Floor Study Table',
+      status: 'approved',
+      adminNotes: 'Verified USB-C port scratch and laptop details against custody item.',
+      reviewedBy: 'Elena Vance',
+      reviewedAt: '2026-11-19T10:15:00.000Z',
+      isDemo: true,
+      createdAt: '2026-11-18T19:00:00.000Z',
+      updatedAt: '2026-11-19T10:15:00.000Z',
+    },
+    {
+      id: 'claim-demo-2',
+      foundReportId: 'rep-found-203',
+      lostReportId: 'rep-lost-103',
+      matchId: 'match-demo-3',
+      claimantUserId: 'demo-user-maya',
+      claimantName: 'Maya Lin',
+      claimantEmail: 'maya.lin@campus.edu',
+      proofColorBrand: 'Black / Samsung Galaxy A54',
+      proofIdentifyingMarks: 'Small blue college sticker on the matte black back cover',
+      proofDescription:
+        'Lost near Canteen Table 4 right after lunch; lock screen displays a dark blue grid.',
+      proofLocationDetails: 'Student Union Canteen Table 4',
+      status: 'pending',
+      isDemo: true,
+      createdAt: '2026-11-19T14:05:00.000Z',
+      updatedAt: '2026-11-19T14:05:00.000Z',
     },
   ];
 
@@ -579,9 +677,9 @@ export function buildDemoSeed(): Omit<DatabaseSchema, 'sessions'> {
       id: 'act-demo-3',
       actorName: 'Elena Vance',
       actorRole: 'admin',
-      action: 'Confirmed 96% match',
+      action: 'Approved ownership claim (96% match)',
       targetTitle: 'Dell Inspiron 14 Silver Laptop',
-      targetType: 'match',
+      targetType: 'claim',
       isDemo: true,
       createdAt: '2026-11-19T10:15:00.000Z',
     },
@@ -601,6 +699,7 @@ export function buildDemoSeed(): Omit<DatabaseSchema, 'sessions'> {
     users: demoUsers,
     reports: demoReports,
     matches: demoMatches,
+    claims: demoClaims,
     notifications: demoNotifications,
     activities: demoActivities,
     categories: buildDefaultCategories(),
@@ -614,10 +713,12 @@ class PersistentStore {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
+    ensureUploadDir();
     if (fs.existsSync(DB_PATH)) {
       try {
         const raw = fs.readFileSync(DB_PATH, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
+        const seed = buildDemoSeed();
         this.data = {
           users: (parsed.users ?? []).map((u) => ({
             ...u,
@@ -629,19 +730,39 @@ class PersistentStore {
             verificationStatus: r.verificationStatus ?? 'verified',
           })),
           matches: parsed.matches ?? [],
+          claims: parsed.claims ?? seed.claims,
           notifications: parsed.notifications ?? [],
           activities: parsed.activities ?? [],
           categories:
             parsed.categories && parsed.categories.length > 0
               ? parsed.categories
               : buildDefaultCategories(),
+          privateImageFiles: parsed.privateImageFiles ?? {},
         };
+        // Migrate any legacy inline data URL images to protected disk storage
+        let migrated = false;
+        for (const r of this.data.reports) {
+          if (r.imageUrl && r.imageUrl.startsWith('data:image/')) {
+            try {
+              const filename = savePrivateImageFromDataUrl(r.imageUrl);
+              this.data.privateImageFiles[r.id] = filename;
+              r.imageUrl = `/api/reports/${r.id}/image`;
+              migrated = true;
+            } catch {
+              r.imageUrl = undefined;
+              migrated = true;
+            }
+          }
+        }
+        if (!parsed.claims || migrated) {
+          this.save();
+        }
       } catch {
-        this.data = { ...buildDemoSeed(), sessions: {} };
+        this.data = { ...buildDemoSeed(), sessions: {}, privateImageFiles: {} };
         this.save();
       }
     } else {
-      this.data = { ...buildDemoSeed(), sessions: {} };
+      this.data = { ...buildDemoSeed(), sessions: {}, privateImageFiles: {} };
       this.save();
     }
   }
@@ -782,9 +903,17 @@ class PersistentStore {
 
   addReport(report: Omit<ItemReport, 'id' | 'createdAt' | 'updatedAt'>): ItemReport {
     const now = new Date().toISOString();
+    const id = `rep-${report.type}-${crypto.randomUUID().slice(0, 6)}`;
+    let storedImageUrl = report.imageUrl;
+    if (storedImageUrl && storedImageUrl.startsWith('data:image/')) {
+      const filename = savePrivateImageFromDataUrl(storedImageUrl);
+      this.data.privateImageFiles[id] = filename;
+      storedImageUrl = `/api/reports/${id}/image`;
+    }
     const record: ItemReport = {
       ...report,
-      id: `rep-${report.type}-${crypto.randomUUID().slice(0, 6)}`,
+      imageUrl: storedImageUrl,
+      id,
       createdAt: now,
       updatedAt: now,
     };
@@ -805,9 +934,24 @@ class PersistentStore {
     const idx = this.data.reports.findIndex((r) => r.id === id);
     if (idx === -1) return null;
     const current = this.data.reports[idx];
+    const nextPatch = { ...patch };
+    if (nextPatch.imageUrl && nextPatch.imageUrl.startsWith('data:image/')) {
+      const oldFile = this.data.privateImageFiles[id];
+      const oldPath = oldFile ? resolvePrivateImagePath(oldFile) : null;
+      if (oldPath) {
+        try {
+          fs.unlinkSync(oldPath);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+      const filename = savePrivateImageFromDataUrl(nextPatch.imageUrl);
+      this.data.privateImageFiles[id] = filename;
+      nextPatch.imageUrl = `/api/reports/${id}/image`;
+    }
     const updated: ItemReport = {
       ...current,
-      ...patch,
+      ...nextPatch,
       id: current.id,
       userId: current.userId,
       isDemo: current.isDemo,
@@ -822,12 +966,31 @@ class PersistentStore {
   deleteReport(id: string): boolean {
     const existing = this.data.reports.find((r) => r.id === id);
     if (!existing) return false;
+    const oldFile = this.data.privateImageFiles[id];
+    const oldPath = oldFile ? resolvePrivateImagePath(oldFile) : null;
+    if (oldPath) {
+      try {
+        fs.unlinkSync(oldPath);
+      } catch {
+        // ignore cleanup failure
+      }
+    }
+    delete this.data.privateImageFiles[id];
     this.data.reports = this.data.reports.filter((r) => r.id !== id);
     this.data.matches = this.data.matches.filter(
       (m) => m.lostReportId !== id && m.foundReportId !== id
     );
+    this.data.claims = this.data.claims.filter(
+      (c) => c.lostReportId !== id && c.foundReportId !== id
+    );
     this.save();
     return true;
+  }
+
+  getPrivateImageFilePath(reportId: string): string | null {
+    const filename = this.data.privateImageFiles[reportId];
+    if (!filename) return null;
+    return resolvePrivateImagePath(filename);
   }
 
   verifyReport(
@@ -1118,9 +1281,147 @@ class PersistentStore {
     return true;
   }
 
+  createClaim(params: {
+    foundReportId: string;
+    lostReportId?: string;
+    matchId?: string;
+    claimant: StoredUser;
+    proofColorBrand: string;
+    proofIdentifyingMarks: string;
+    proofDescription: string;
+    proofLocationDetails?: string;
+  }): ItemClaim {
+    const now = new Date().toISOString();
+    const foundReport = this.data.reports.find((r) => r.id === params.foundReportId);
+    const claim: ItemClaim = {
+      id: `claim-${crypto.randomUUID().slice(0, 8)}`,
+      foundReportId: params.foundReportId,
+      lostReportId: params.lostReportId,
+      matchId: params.matchId,
+      claimantUserId: params.claimant.id,
+      claimantName: params.claimant.name,
+      claimantEmail: params.claimant.email,
+      proofColorBrand: params.proofColorBrand.trim(),
+      proofIdentifyingMarks: params.proofIdentifyingMarks.trim(),
+      proofDescription: params.proofDescription.trim(),
+      proofLocationDetails: params.proofLocationDetails?.trim() || undefined,
+      status: 'pending',
+      isDemo: Boolean(foundReport?.isDemo && params.claimant.isDemo),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.data.claims.unshift(claim);
+
+    if (params.matchId) {
+      const match = this.data.matches.find((m) => m.id === params.matchId);
+      if (match) {
+        match.userConfirmationRequested = true;
+        match.userConfirmationNote = `${params.proofColorBrand.trim()} — ${params.proofIdentifyingMarks.trim()}`;
+        match.requestedBy = params.claimant.name;
+        match.requestedAt = now;
+      }
+    }
+
+    const admins = this.data.users.filter((u) => u.role === 'admin' && u.active);
+    for (const admin of admins) {
+      this.addNotification({
+        userId: admin.id,
+        title: `New Ownership Claim (${claim.id})`,
+        message: `${params.claimant.name} submitted ownership proof for ${foundReport?.category ?? 'Found'} item in ${foundReport?.building ?? 'Campus'}.`,
+        category: 'admin_review',
+        relatedMatchId: params.matchId,
+        relatedReportId: params.foundReportId,
+        read: false,
+        isDemo: claim.isDemo,
+      });
+    }
+
+    this.addActivity({
+      actorName: params.claimant.name,
+      actorRole: params.claimant.role,
+      action: 'Submitted ownership claim',
+      targetTitle: `${foundReport?.category ?? 'Found'} item (${foundReport?.building ?? claim.foundReportId})`,
+      targetType: 'claim',
+      isDemo: claim.isDemo,
+    });
+
+    this.save();
+    return claim;
+  }
+
+  verifyClaim(
+    claimId: string,
+    status: Extract<ClaimStatus, 'approved' | 'rejected'>,
+    reviewerName: string,
+    adminNotes?: string
+  ): ItemClaim | null {
+    const claim = this.data.claims.find((c) => c.id === claimId);
+    if (!claim) return null;
+
+    const now = new Date().toISOString();
+    claim.status = status;
+    claim.reviewedBy = reviewerName;
+    claim.reviewedAt = now;
+    claim.updatedAt = now;
+    claim.adminNotes =
+      adminNotes?.trim() ||
+      (status === 'approved'
+        ? 'Ownership proof matched custody item. Ready for collection at Campus Security Desk.'
+        : 'Submitted details did not match the custody item record.');
+
+    const foundReport = this.data.reports.find((r) => r.id === claim.foundReportId);
+    const lostReport = claim.lostReportId
+      ? this.data.reports.find((r) => r.id === claim.lostReportId)
+      : undefined;
+
+    if (status === 'approved') {
+      if (foundReport) foundReport.status = 'matched';
+      if (lostReport) lostReport.status = 'matched';
+      if (claim.matchId) {
+        const match = this.data.matches.find((m) => m.id === claim.matchId);
+        if (match) {
+          match.status = 'confirmed';
+          match.reviewedBy = reviewerName;
+          match.reviewedAt = now;
+        }
+      }
+    }
+
+    this.addNotification({
+      userId: claim.claimantUserId,
+      title:
+        status === 'approved'
+          ? `Ownership Claim Approved: ${lostReport?.title ?? foundReport?.category ?? 'Found Item'}`
+          : `Ownership Claim Rejected: ${lostReport?.title ?? foundReport?.category ?? 'Found Item'}`,
+      message:
+        status === 'approved'
+          ? `${reviewerName} approved your ownership claim. ${claim.adminNotes}`
+          : `${reviewerName} rejected your ownership claim. ${claim.adminNotes}`,
+      category: 'claim_update',
+      relatedMatchId: claim.matchId,
+      relatedReportId: claim.lostReportId ?? claim.foundReportId,
+      read: false,
+      isDemo: claim.isDemo,
+    });
+
+    this.addActivity({
+      actorName: reviewerName,
+      actorRole: 'admin',
+      action: status === 'approved' ? 'Approved ownership claim' : 'Rejected ownership claim',
+      targetTitle: `${claim.claimantName} → ${foundReport?.title ?? claim.foundReportId}`,
+      targetType: 'claim',
+      isDemo: claim.isDemo,
+    });
+
+    this.save();
+    return claim;
+  }
+
   clearDemoData(currentUserId?: string) {
     this.data.reports = this.data.reports.filter((r) => !r.isDemo);
     this.data.matches = this.data.matches.filter((m) => !m.isDemo);
+    this.data.claims = this.data.claims.filter((c) => !c.isDemo);
     this.data.notifications = this.data.notifications.filter((n) => !n.isDemo);
     this.data.activities = this.data.activities.filter((a) => !a.isDemo);
     this.data.users = this.data.users.filter((u) => !u.isDemo || u.id === currentUserId);
@@ -1140,6 +1441,10 @@ class PersistentStore {
     const existingMatchIds = new Set(this.data.matches.map((m) => m.id));
     for (const m of seed.matches) {
       if (!existingMatchIds.has(m.id)) this.data.matches.push(m);
+    }
+    const existingClaimIds = new Set(this.data.claims.map((c) => c.id));
+    for (const c of seed.claims) {
+      if (!existingClaimIds.has(c.id)) this.data.claims.push(c);
     }
     const existingNotifIds = new Set(this.data.notifications.map((n) => n.id));
     for (const n of seed.notifications) {
